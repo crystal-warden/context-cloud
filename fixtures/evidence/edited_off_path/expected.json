@@ -1,0 +1,26 @@
+{
+ "test": "gates.test_desk.Gate.test_tally",
+ "confirmed": [
+  {
+   "claim": "last_green",
+   "run": 1
+  },
+  {
+   "claim": "changed",
+   "subject": "desk.tally"
+  },
+  {
+   "claim": "changed",
+   "subject": "desk.banner"
+  }
+ ],
+ "candidates": [
+  {
+   "claim": "on_path",
+   "subject": "desk.tally",
+   "reach": "certain"
+  }
+ ],
+ "candidates_exact": true,
+ "note": "banner changed but test_tally never reaches it: changed, not a candidate"
+}

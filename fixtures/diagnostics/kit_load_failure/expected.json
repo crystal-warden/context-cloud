@@ -1,0 +1,10 @@
+{
+ "confirmed": [
+  {"claim": "raised_at", "site": "qdesk/rules.py:9"},
+  {"claim": "not_defined", "subject": "holdd", "module": "qdesk.rules"},
+  {"claim": "defined_at", "subject": "HOLD", "site": "qdesk/rules.py:3"}
+ ],
+ "candidates": [
+  {"claim": "similar_name", "subject": "holdd", "name": "HOLD", "site": "qdesk/rules.py:3"}
+ ]
+}

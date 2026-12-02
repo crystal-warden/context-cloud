@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 3, in <module>
+    print(line("damaged carton", 12))
+          ~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "{ws}/report.py", line 2, in line
+    return f"{category}: {disposition(category, units)}"
+                          ^^^^^^^^^^^
+NameError: name 'disposition' is not defined

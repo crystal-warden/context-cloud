@@ -1,0 +1,198 @@
+{
+ "case": "E1b",
+ "about": "The same files at 0622108, the fix: gn_batch.c prints ring_used ? out->edge : -1 in column 3, one line lower. Labelled by hand before any extractor existed.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 0,
+ "sites": [
+  {
+   "claim": "K1",
+   "file": "prismpath-ebpf/gnet/gn_loader.c",
+   "line": 145,
+   "certainty": "confirmed",
+   "arity": 16,
+   "fixed_arity": true,
+   "columns": {
+    "3": {
+     "shape": "conditional_literal",
+     "literal": -1,
+     "condition_column": 5,
+     "text": "have_event ? ev.edge : -1"
+    },
+    "5": {
+     "shape": "plain",
+     "text": "have_event"
+    }
+   }
+  },
+  {
+   "claim": "K1",
+   "file": "prismpath-ebpf/gnet/gn_batch.c",
+   "line": 191,
+   "certainty": "confirmed",
+   "arity": 16,
+   "fixed_arity": true,
+   "columns": {
+    "3": {
+     "shape": "conditional_literal",
+     "literal": -1,
+     "condition_column": 5,
+     "text": "ring_used ? out->edge : -1"
+    },
+    "5": {
+     "shape": "plain",
+     "text": "ring_used"
+    }
+   }
+  },
+  {
+   "claim": "K1",
+   "file": "prismpath-ebpf/gnet/gn_batch.c",
+   "line": 201,
+   "certainty": "confirmed",
+   "arity": 5,
+   "fixed_arity": true
+  },
+  {
+   "claim": "K1",
+   "file": "prismpath-ebpf/gnet/gn_loader.c",
+   "line": 160,
+   "certainty": "candidate",
+   "fixed_arity": false,
+   "reason_contains": "in a loop"
+  },
+  {
+   "claim": "K2",
+   "file": "integrations/governed_net/xdp_userspace.py",
+   "line": 70,
+   "certainty": "confirmed",
+   "arity": 16,
+   "conversion": "int",
+   "names": [
+    "outcome",
+    "reason",
+    "edge",
+    "cause",
+    "emitted",
+    "request_id",
+    "cmd",
+    "hclass",
+    "arg0",
+    "arg1",
+    "name_len",
+    "data_len",
+    "handle",
+    "image_index",
+    "src_port",
+    "src_ip"
+   ]
+  },
+  {
+   "claim": "K2",
+   "file": "integrations/governed_net/xdp_userspace.py",
+   "line": 87,
+   "certainty": "candidate",
+   "arity": 5,
+   "conversion": "int"
+  }
+ ],
+ "k1_counts": {
+  "prismpath-ebpf/gnet/gn_batch.c": {
+   "emits": {
+    "confirmed": 9
+   },
+   "reads": 1
+  },
+  "prismpath-ebpf/gnet/gn_loader.c": {
+   "emits": {
+    "confirmed": 24,
+    "candidate": 1
+   },
+   "reads": 1
+  }
+ },
+ "links": [
+  {
+   "claim": "K3",
+   "a": "prismpath-ebpf/gnet/gn_batch.c:191",
+   "b": "integrations/governed_net/xdp_userspace.py:70",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "names",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "prismpath-ebpf/gnet/gn_loader.c:145",
+   "b": "prismpath-ebpf/gnet/gn_batch.c:191",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "identical_literal",
+    "names_other"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "prismpath-ebpf/gnet/gn_batch.c:201",
+   "b": "integrations/governed_net/xdp_userspace.py:87",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "invocation"
+   ]
+  }
+ ],
+ "findings": [],
+ "only_listed_findings": true,
+ "depends": [
+  {
+   "claim": "K5",
+   "field": "edge",
+   "file": "integrations/governed_net/differential.py",
+   "line": 193,
+   "guard_line": 192,
+   "certainty": "candidate",
+   "reason_contains": "ok"
+  },
+  {
+   "claim": "K5",
+   "field": "edge",
+   "file": "integrations/governed_net/receipt_logger.py",
+   "line": 74,
+   "via": "integrations/governed_net/gate.py:104",
+   "certainty": "candidate"
+  }
+ ],
+ "equal_columns": {
+  "producers": [
+   "prismpath-ebpf/gnet/gn_loader.c:145",
+   "prismpath-ebpf/gnet/gn_batch.c:191"
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16
+  ]
+ }
+}

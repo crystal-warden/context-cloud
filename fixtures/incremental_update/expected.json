@@ -1,0 +1,463 @@
+{
+  "case": "incremental_update",
+  "description": "charge is renamed to bill in both files, an unsaved buffer adds a call to refund in the working tier only, then bill is deleted while orders.py still calls it, leaving that call unknown and no stale fact naming payments.charge or payments.bill.",
+  "steps": [
+    {
+      "name": "initial",
+      "tier": "saved",
+      "files_dir": "repo",
+      "facts": [
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 1,
+          "symbol": "payments.charge",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 1,
+          "symbol": "payments.charge.amount",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 5,
+          "symbol": "payments.refund",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 5,
+          "symbol": "payments.refund.amount",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "defines",
+          "file": "orders.py",
+          "line": 4,
+          "symbol": "orders.checkout",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "orders.py",
+          "line": 4,
+          "symbol": "orders.checkout.total",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "imports",
+          "file": "orders.py",
+          "line": 1,
+          "local_name": "charge",
+          "target": "payments.charge",
+          "resolution": "semantic"
+        },
+        {
+          "kind": "calls",
+          "file": "orders.py",
+          "line": 5,
+          "caller": "orders.checkout",
+          "callee": "payments.charge",
+          "resolution": "semantic"
+        }
+      ],
+      "absent": []
+    },
+    {
+      "name": "rename charge to bill",
+      "tier": "saved",
+      "changes": {
+        "payments.py": "def bill(amount):\n    return amount\n\n\ndef refund(amount):\n    return amount\n",
+        "orders.py": "from payments import bill\n\n\ndef checkout(total):\n    bill(total)\n"
+      },
+      "facts": [
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 1,
+          "symbol": "payments.bill",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 1,
+          "symbol": "payments.bill.amount",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 5,
+          "symbol": "payments.refund",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 5,
+          "symbol": "payments.refund.amount",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "defines",
+          "file": "orders.py",
+          "line": 4,
+          "symbol": "orders.checkout",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "orders.py",
+          "line": 4,
+          "symbol": "orders.checkout.total",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "imports",
+          "file": "orders.py",
+          "line": 1,
+          "local_name": "bill",
+          "target": "payments.bill",
+          "resolution": "semantic"
+        },
+        {
+          "kind": "calls",
+          "file": "orders.py",
+          "line": 5,
+          "caller": "orders.checkout",
+          "callee": "payments.bill",
+          "resolution": "semantic"
+        }
+      ],
+      "absent": [
+        {
+          "kind": "defines",
+          "symbol": "payments.charge"
+        },
+        {
+          "kind": "defines",
+          "symbol": "payments.charge.amount"
+        },
+        {
+          "kind": "imports",
+          "target": "payments.charge"
+        },
+        {
+          "kind": "imports",
+          "file": "orders.py",
+          "local_name": "charge"
+        },
+        {
+          "kind": "calls",
+          "callee": "payments.charge"
+        },
+        {
+          "kind": "references",
+          "target": "payments.charge"
+        }
+      ]
+    },
+    {
+      "name": "unsaved edit: checkout also calls refund",
+      "tier": "working",
+      "changes": {
+        "orders.py": "from payments import bill\nfrom payments import refund\n\n\ndef checkout(total):\n    bill(total)\n    refund(total)\n"
+      },
+      "facts": [
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 1,
+          "symbol": "payments.bill",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 1,
+          "symbol": "payments.bill.amount",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 5,
+          "symbol": "payments.refund",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 5,
+          "symbol": "payments.refund.amount",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "defines",
+          "file": "orders.py",
+          "line": 5,
+          "symbol": "orders.checkout",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "orders.py",
+          "line": 5,
+          "symbol": "orders.checkout.total",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "imports",
+          "file": "orders.py",
+          "line": 1,
+          "local_name": "bill",
+          "target": "payments.bill",
+          "resolution": "semantic"
+        },
+        {
+          "kind": "imports",
+          "file": "orders.py",
+          "line": 2,
+          "local_name": "refund",
+          "target": "payments.refund",
+          "resolution": "semantic"
+        },
+        {
+          "kind": "calls",
+          "file": "orders.py",
+          "line": 6,
+          "caller": "orders.checkout",
+          "callee": "payments.bill",
+          "resolution": "semantic"
+        },
+        {
+          "kind": "calls",
+          "file": "orders.py",
+          "line": 7,
+          "caller": "orders.checkout",
+          "callee": "payments.refund",
+          "resolution": "semantic"
+        }
+      ],
+      "absent": [
+        {
+          "kind": "defines",
+          "symbol": "payments.charge"
+        },
+        {
+          "kind": "defines",
+          "symbol": "payments.charge.amount"
+        },
+        {
+          "kind": "imports",
+          "target": "payments.charge"
+        },
+        {
+          "kind": "imports",
+          "file": "orders.py",
+          "local_name": "charge"
+        },
+        {
+          "kind": "calls",
+          "callee": "payments.charge"
+        },
+        {
+          "kind": "references",
+          "target": "payments.charge"
+        }
+      ]
+    },
+    {
+      "name": "delete bill while orders.py still calls it",
+      "tier": "saved",
+      "changes": {
+        "payments.py": "def refund(amount):\n    return amount\n"
+      },
+      "facts": [
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 1,
+          "symbol": "payments.refund",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 1,
+          "symbol": "payments.refund.amount",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "defines",
+          "file": "orders.py",
+          "line": 4,
+          "symbol": "orders.checkout",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "orders.py",
+          "line": 4,
+          "symbol": "orders.checkout.total",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "imports",
+          "file": "orders.py",
+          "line": 1,
+          "local_name": "bill",
+          "target": null,
+          "resolution": "unknown"
+        },
+        {
+          "kind": "calls",
+          "file": "orders.py",
+          "line": 5,
+          "caller": "orders.checkout",
+          "callee": null,
+          "resolution": "unknown"
+        }
+      ],
+      "absent": [
+        {
+          "kind": "defines",
+          "symbol": "payments.charge"
+        },
+        {
+          "kind": "defines",
+          "symbol": "payments.charge.amount"
+        },
+        {
+          "kind": "imports",
+          "target": "payments.charge"
+        },
+        {
+          "kind": "imports",
+          "file": "orders.py",
+          "local_name": "charge"
+        },
+        {
+          "kind": "calls",
+          "callee": "payments.charge"
+        },
+        {
+          "kind": "references",
+          "target": "payments.charge"
+        },
+        {
+          "kind": "defines",
+          "symbol": "payments.bill"
+        },
+        {
+          "kind": "defines",
+          "symbol": "payments.bill.amount"
+        },
+        {
+          "kind": "imports",
+          "target": "payments.bill"
+        },
+        {
+          "kind": "calls",
+          "callee": "payments.bill"
+        },
+        {
+          "kind": "references",
+          "target": "payments.bill"
+        }
+      ],
+      "working": {
+        "facts": [
+          {
+            "kind": "defines",
+            "file": "payments.py",
+            "line": 1,
+            "symbol": "payments.refund",
+            "symbol_kind": "function"
+          },
+          {
+            "kind": "defines",
+            "file": "payments.py",
+            "line": 1,
+            "symbol": "payments.refund.amount",
+            "symbol_kind": "parameter"
+          },
+          {
+            "kind": "defines",
+            "file": "orders.py",
+            "line": 5,
+            "symbol": "orders.checkout",
+            "symbol_kind": "function"
+          },
+          {
+            "kind": "defines",
+            "file": "orders.py",
+            "line": 5,
+            "symbol": "orders.checkout.total",
+            "symbol_kind": "parameter"
+          },
+          {
+            "kind": "imports",
+            "file": "orders.py",
+            "line": 1,
+            "local_name": "bill",
+            "target": null,
+            "resolution": "unknown"
+          },
+          {
+            "kind": "imports",
+            "file": "orders.py",
+            "line": 2,
+            "local_name": "refund",
+            "target": "payments.refund",
+            "resolution": "semantic"
+          },
+          {
+            "kind": "calls",
+            "file": "orders.py",
+            "line": 6,
+            "caller": "orders.checkout",
+            "callee": null,
+            "resolution": "unknown"
+          },
+          {
+            "kind": "calls",
+            "file": "orders.py",
+            "line": 7,
+            "caller": "orders.checkout",
+            "callee": "payments.refund",
+            "resolution": "semantic"
+          }
+        ],
+        "absent": [
+          {
+            "kind": "defines",
+            "symbol": "payments.bill"
+          },
+          {
+            "kind": "defines",
+            "symbol": "payments.bill.amount"
+          },
+          {
+            "kind": "imports",
+            "target": "payments.bill"
+          },
+          {
+            "kind": "calls",
+            "callee": "payments.bill"
+          },
+          {
+            "kind": "references",
+            "target": "payments.bill"
+          }
+        ]
+      }
+    }
+  ]
+}

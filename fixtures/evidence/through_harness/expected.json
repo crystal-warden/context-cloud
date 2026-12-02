@@ -1,0 +1,25 @@
+{
+ "test": "gates.test_rules.Gate.test_gate_rule",
+ "confirmed": [
+  {
+   "claim": "last_green",
+   "run": 1
+  },
+  {
+   "claim": "changed",
+   "subject": "qdesk.rules.disposition"
+  },
+  {
+   "claim": "changed",
+   "subject": "qdesk.rules.banner"
+  }
+ ],
+ "candidates": [
+  {
+   "claim": "on_path",
+   "subject": "qdesk.rules.disposition",
+   "reach": "likely"
+  }
+ ],
+ "candidates_exact": true
+}

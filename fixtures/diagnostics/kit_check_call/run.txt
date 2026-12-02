@@ -1,0 +1,29 @@
+F
+======================================================================
+FAIL: test_gate_rule (gates.test_zz.Gate.test_gate_rule)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "{ws}/gates/expect.py", line 51, in check_call
+    got = fn(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^
+  File "{ws}/qdesk/rules.py", line 9, in disposition
+    return holdd
+           ^^^^^
+NameError: name 'holdd' is not defined
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "{ws}/gates/__init__.py", line 54, in _call_in_kit_shape
+    return _call_test_method(self, method)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Called disposition('damaged carton', 12)
+It raised NameError: name 'holdd' is not defined
+In your code
+    qdesk/rules.py, line 9, in disposition
+Expected it to return 'hold'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)

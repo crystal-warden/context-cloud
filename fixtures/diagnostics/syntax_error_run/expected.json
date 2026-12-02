@@ -1,0 +1,9 @@
+{
+ "confirmed": [
+  {"claim": "raised_at", "site": "report.py:2"}
+ ],
+ "unknown": [
+  {"claim": "cause"}
+ ],
+ "no_candidates": true
+}

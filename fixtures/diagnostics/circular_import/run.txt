@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 1, in <module>
+    import a
+  File "{ws}/a.py", line 1, in <module>
+    from b import helper
+  File "{ws}/b.py", line 1, in <module>
+    from a import rate
+ImportError: cannot import name 'rate' from 'a' (consider renaming '{ws}/a.py' if it has the same name as a library you intended to import)

@@ -1,0 +1,23 @@
+{
+ "case": "E7",
+ "about": "Round 2 (c): two 3 column lines of one program, led by `m` and by `match`, and two readers that take only the `m` lines (parts[0] == \"m\", answer.startswith(\"m \")). Each reader is linked to the `m` line only, so the two lines are not one format and nothing is compared. Labelled by hand before the fix.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 0,
+ "sites": [
+  {"claim": "K1", "file": "tag.c", "line": 10, "certainty": "confirmed", "arity": 3, "fixed_arity": true, "leading": "m"},
+  {"claim": "K1", "file": "tag.c", "line": 11, "certainty": "confirmed", "arity": 3, "fixed_arity": true, "leading": "match"},
+  {"claim": "K2", "file": "tags.py", "line": 10, "certainty": "candidate", "arity": 3, "arity_kind": "exact", "leading": "m"},
+  {"claim": "K2", "file": "tags.py", "line": 18, "certainty": "confirmed", "arity": 3, "arity_kind": "exact", "leading": "m"}
+ ],
+ "k1_counts": {"tag.c": {"emits": {"confirmed": 2}, "reads": 0}},
+ "links": [
+  {"claim": "K3", "a": "tag.c:10", "b": "tags.py:10", "origin": "inferred", "certainty": "candidate", "signs": ["arity", "conversions", "source", "invocation"]},
+  {"claim": "K3", "a": "tag.c:10", "b": "tags.py:18", "origin": "inferred", "certainty": "candidate", "signs": ["arity", "conversions", "source", "invocation"]}
+ ],
+ "no_links": [["tag.c:11", "tags.py:10"], ["tag.c:11", "tags.py:18"]],
+ "groups": [{"producers": ["tag.c:10"], "text_contains": ["one producer"]}],
+ "findings": [],
+ "only_listed_findings": true,
+ "depends": []
+}

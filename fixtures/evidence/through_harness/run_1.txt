@@ -1,0 +1,6 @@
+test_gate_rule (gates.test_rules.Gate.test_gate_rule) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+OK

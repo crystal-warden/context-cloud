@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.sqlite
+*.duckdb
+.pytest_cache/
+results/*.sqlite
+*.egg-info/
+.hypothesis/
+tools/go_probes/spans2/spans2
+tools/go_probes/assigns/assigns
+tools/go_probes/gocert/gocert

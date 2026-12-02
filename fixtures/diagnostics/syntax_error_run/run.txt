@@ -1,0 +1,4 @@
+  File "{ws}/report.py", line 2
+    return sum(units
+              ^
+SyntaxError: '(' was never closed

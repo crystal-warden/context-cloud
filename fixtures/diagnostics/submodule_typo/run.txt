@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 1, in <module>
+    from qdesk.report import disposition
+  File "{ws}/qdesk/report.py", line 1, in <module>
+    from .rulez import disposition
+ModuleNotFoundError: No module named 'qdesk.rulez'

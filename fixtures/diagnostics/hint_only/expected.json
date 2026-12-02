@@ -1,0 +1,9 @@
+{
+ "confirmed": [
+  {"claim": "raised_at", "site": "main.py:2"},
+  {"claim": "not_defined", "subject": "prnt", "module": "main"}
+ ],
+ "candidates": [
+  {"claim": "similar_name", "subject": "prnt", "name": "print"}
+ ]
+}

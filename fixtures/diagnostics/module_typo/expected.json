@@ -1,0 +1,19 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "main.py:1"
+  },
+  {
+   "claim": "module_absent",
+   "subject": "qdesc"
+  }
+ ],
+ "candidates": [
+  {
+   "claim": "similar_module",
+   "subject": "qdesc",
+   "name": "qdesk"
+  }
+ ]
+}

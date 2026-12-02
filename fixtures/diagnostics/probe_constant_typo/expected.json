@@ -1,0 +1,26 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "rules.py:6"
+  },
+  {
+   "claim": "not_defined",
+   "subject": "HOLD_TRESHOLD",
+   "module": "rules"
+  },
+  {
+   "claim": "defined_at",
+   "subject": "HOLD_THRESHOLD",
+   "site": "rules.py:1"
+  }
+ ],
+ "candidates": [
+  {
+   "claim": "similar_name",
+   "subject": "HOLD_TRESHOLD",
+   "name": "HOLD_THRESHOLD",
+   "site": "rules.py:1"
+  }
+ ]
+}

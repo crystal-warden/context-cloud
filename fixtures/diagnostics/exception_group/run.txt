@@ -1,0 +1,22 @@
+  + Exception Group Traceback (most recent call last):
+  |   File "{ws}/nights.py", line 22, in <module>
+  |     main()
+  |   File "{ws}/nights.py", line 19, in main
+  |     raise ExceptionGroup("nights failed", errors)
+  | ExceptionGroup: nights failed (2 sub-exceptions)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "{ws}/nights.py", line 16, in main
+    |     fn(arg)
+    |   File "{ws}/nights.py", line 5, in check_night
+    |     return lmit - night
+    |            ^^^^
+    | NameError: name 'lmit' is not defined
+    +---------------- 2 ----------------
+    | Traceback (most recent call last):
+    |   File "{ws}/nights.py", line 16, in main
+    |     fn(arg)
+    |   File "{ws}/nights.py", line 9, in check_lot
+    |     raise ValueError(f"lot {lot} has no supplier")
+    | ValueError: lot L7 has no supplier
+    +------------------------------------

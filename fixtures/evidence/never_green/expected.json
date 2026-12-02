@@ -1,0 +1,11 @@
+{
+ "test": "gates.test_desk.Gate.test_tally",
+ "confirmed": [],
+ "candidates": [],
+ "candidates_exact": true,
+ "unknown": [
+  {
+   "claim": "no_green"
+  }
+ ]
+}

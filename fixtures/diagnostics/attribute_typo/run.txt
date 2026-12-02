@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 3, in <module>
+    print(Lot(12).held())
+          ~~~~~~~~~~~~^^
+  File "{ws}/lot.py", line 6, in held
+    return self.untis > 10
+           ^^^^^^^^^^
+AttributeError: 'Lot' object has no attribute 'untis'. Did you mean: 'units'?

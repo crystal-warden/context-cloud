@@ -1,0 +1,133 @@
+{
+  "case": "cross_file_call",
+  "description": "checkout in orders.py calls charge in payments.py through a from import and through a module import, constructs a Cart and calls a method on that instance, every callee statically certain.",
+  "steps": [
+    {
+      "name": "initial",
+      "tier": "saved",
+      "files_dir": "repo",
+      "facts": [
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 1,
+          "symbol": "payments.charge",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "payments.py",
+          "line": 1,
+          "symbol": "payments.charge.amount",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "defines",
+          "file": "cart.py",
+          "line": 1,
+          "symbol": "cart.Cart",
+          "symbol_kind": "class"
+        },
+        {
+          "kind": "defines",
+          "file": "cart.py",
+          "line": 2,
+          "symbol": "cart.Cart.add",
+          "symbol_kind": "method"
+        },
+        {
+          "kind": "defines",
+          "file": "cart.py",
+          "line": 2,
+          "symbol": "cart.Cart.add.self",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "defines",
+          "file": "cart.py",
+          "line": 2,
+          "symbol": "cart.Cart.add.item",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "defines",
+          "file": "orders.py",
+          "line": 6,
+          "symbol": "orders.checkout",
+          "symbol_kind": "function"
+        },
+        {
+          "kind": "defines",
+          "file": "orders.py",
+          "line": 6,
+          "symbol": "orders.checkout.total",
+          "symbol_kind": "parameter"
+        },
+        {
+          "kind": "defines",
+          "file": "orders.py",
+          "line": 9,
+          "symbol": "orders.checkout.c",
+          "symbol_kind": "variable"
+        },
+        {
+          "kind": "imports",
+          "file": "orders.py",
+          "line": 1,
+          "local_name": "charge",
+          "target": "payments.charge",
+          "resolution": "semantic"
+        },
+        {
+          "kind": "imports",
+          "file": "orders.py",
+          "line": 2,
+          "local_name": "payments",
+          "target": "payments",
+          "resolution": "semantic"
+        },
+        {
+          "kind": "imports",
+          "file": "orders.py",
+          "line": 3,
+          "local_name": "Cart",
+          "target": "cart.Cart",
+          "resolution": "semantic"
+        },
+        {
+          "kind": "calls",
+          "file": "orders.py",
+          "line": 7,
+          "caller": "orders.checkout",
+          "callee": "payments.charge",
+          "resolution": "semantic"
+        },
+        {
+          "kind": "calls",
+          "file": "orders.py",
+          "line": 8,
+          "caller": "orders.checkout",
+          "callee": "payments.charge",
+          "resolution": "semantic"
+        },
+        {
+          "kind": "calls",
+          "file": "orders.py",
+          "line": 9,
+          "caller": "orders.checkout",
+          "callee": "cart.Cart",
+          "resolution": "semantic"
+        },
+        {
+          "kind": "calls",
+          "file": "orders.py",
+          "line": 10,
+          "caller": "orders.checkout",
+          "callee": "cart.Cart.add",
+          "resolution": "semantic"
+        }
+      ],
+      "absent": []
+    }
+  ]
+}

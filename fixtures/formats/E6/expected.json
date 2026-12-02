@@ -1,0 +1,99 @@
+{
+ "case": "E6",
+ "about": "Round 2 (b): a 3 column and a 2 column line from one file, both linked to a reader that indexes split()[1] and so knows only that a line has at least 2 parts. Each link stands as a candidate; the two producers are not one format, so nothing is compared. The sign names int() for the part the reader converts. Labelled by hand before the fix.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 0,
+ "sites": [
+  {
+   "claim": "K1",
+   "file": "tool/walk.c",
+   "line": 10,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "match"
+  },
+  {
+   "claim": "K1",
+   "file": "tool/walk.c",
+   "line": 11,
+   "certainty": "confirmed",
+   "arity": 2,
+   "fixed_arity": true,
+   "leading": "N"
+  },
+  {
+   "claim": "K2",
+   "file": "drive.py",
+   "line": 10,
+   "certainty": "candidate",
+   "arity": 2,
+   "arity_kind": "at_least"
+  }
+ ],
+ "k1_counts": {
+  "tool/walk.c": {
+   "emits": {
+    "confirmed": 2
+   },
+   "reads": 0
+  }
+ },
+ "links": [
+  {
+   "claim": "K3",
+   "a": "tool/walk.c:10",
+   "b": "drive.py:10",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ],
+   "sign_text_contains": [
+    "int() for %d",
+    "%u past what is read"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "tool/walk.c:11",
+   "b": "drive.py:10",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ],
+   "sign_text_contains": [
+    "int() for %u"
+   ]
+  }
+ ],
+ "groups": [
+  {
+   "producers": [
+    "tool/walk.c:10"
+   ],
+   "text_contains": [
+    "one producer"
+   ]
+  },
+  {
+   "producers": [
+    "tool/walk.c:11"
+   ],
+   "text_contains": [
+    "one producer"
+   ]
+  }
+ ],
+ "findings": [],
+ "only_listed_findings": true,
+ "depends": []
+}

@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 4, in <module>
+    print(due_date(date(2026, 10, 5)))
+          ~~~~~~~~^^^^^^^^^^^^^^^^^^^
+TypeError: due_date() missing 1 required positional argument: 'severity'

@@ -1,0 +1,31 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "main.py:1"
+  },
+  {
+   "claim": "module_lacks",
+   "subject": "Finding",
+   "module": "desk"
+  },
+  {
+   "claim": "defined_at",
+   "subject": "Finding",
+   "site": "desk/model.py:1"
+  }
+ ],
+ "candidates": [
+  {
+   "claim": "import_from",
+   "subject": "Finding",
+   "module": "desk.model"
+  },
+  {
+   "claim": "reexport",
+   "subject": "Finding",
+   "module": "desk"
+  }
+ ],
+ "note": "intent is ambiguous: importing from desk.model and re-exporting from desk are both candidates; neither is confirmed"
+}

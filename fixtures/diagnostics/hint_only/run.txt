@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 5, in <module>
+    show(1)
+    ~~~~^^^
+  File "{ws}/main.py", line 2, in show
+    prnt(x)
+    ^^^^
+NameError: name 'prnt' is not defined. Did you mean: 'print'?

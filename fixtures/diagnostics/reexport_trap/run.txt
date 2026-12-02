@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 1, in <module>
+    from desk import Finding
+ImportError: cannot import name 'Finding' from 'desk' ({ws}/desk/__init__.py)

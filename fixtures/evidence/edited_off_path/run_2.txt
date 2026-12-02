@@ -1,0 +1,15 @@
+test_tally (gates.test_desk.Gate.test_tally) ... FAIL
+
+======================================================================
+FAIL: test_tally (gates.test_desk.Gate.test_tally)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "{ws}/gates/test_desk.py", line 8, in test_tally
+    self.assertEqual(desk.tally([12, 4, 6]), 22)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 21 != 22
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (failures=1)

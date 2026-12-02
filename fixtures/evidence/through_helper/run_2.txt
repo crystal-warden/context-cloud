@@ -1,0 +1,20 @@
+test_report (gates.test_desk.Gate.test_report) ... FAIL
+
+======================================================================
+FAIL: test_report (gates.test_desk.Gate.test_report)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "{ws}/gates/test_desk.py", line 8, in test_report
+    self.assertEqual(desk.report([12, 4, 6]), "Quality desk: 22 units")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Quality desk: 21 units' != 'Quality desk: 22 units'
+- Quality desk: 21 units
+?                ^
++ Quality desk: 22 units
+?                ^
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (failures=1)

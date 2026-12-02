@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 1, in <module>
+    import qdesc.rules
+ModuleNotFoundError: No module named 'qdesc'

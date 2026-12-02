@@ -1,0 +1,17 @@
+[
+ {
+  "write": {
+   "qdesk/__init__.py": "",
+   "qdesk/rules.py": "def limit():\n    return 10\n\n\ndef disposition(category, units, threshold=10):\n    if category == \"damaged carton\" and units >= threshold:\n        return \"hold\"\n    return \"review\"\n\n\ndef banner():\n    return \"Quality desk\"\n",
+   "gates/__init__.py": "",
+   "gates/harness.py": "import importlib\n\n\ndef fresh(name):\n    return importlib.import_module(name)\n",
+   "gates/expect.py": "def check_call(test, fn, args, expected, **kwargs):\n    test.assertEqual(fn(*args, **kwargs), expected)\n",
+   "gates/test_rules.py": "import unittest\n\nfrom gates import harness\nfrom gates.expect import check_call\n\n\nclass Gate(unittest.TestCase):\n    def test_gate_rule(self):\n        rules = harness.fresh(\"qdesk.rules\")\n        check_call(self, rules.disposition, [\"damaged carton\", 12], \"hold\")\n"
+  }
+ },
+ {
+  "write": {
+   "qdesk/rules.py": "def limit():\n    return 10\n\n\ndef disposition(category, units, threshold=10):\n    if category == \"damaged carton\" and units >= threshold:\n        return \"rework\"\n    return \"review\"\n\n\ndef banner():\n    return \"Desk\"\n"
+  }
+ }
+]

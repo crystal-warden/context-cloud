@@ -1,0 +1,246 @@
+{
+ "case": "E13",
+ "about": "Round 5: readers whose selection is a boolean combination of tests, reduced by De Morgan to a set of leading words: negated tests joined by `and` (early exit and positive enclosing form), `not (A or B)`, a double negation with nested parentheses, the first part compared with `!=` under `and`, an early exit on `A or B` (no required word, two words turned away), and a test the reading does not read beside a readable one (which says nothing). Sets are written sorted. The readers that take both of the producer's words group them, so one candidate finding on column 1. Written for this fixture and labelled by hand before the fix.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 3,
+ "sites": [
+  {
+   "claim": "K1",
+   "file": "lines.c",
+   "line": 11,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "m"
+  },
+  {
+   "claim": "K1",
+   "file": "lines.c",
+   "line": 12,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "t"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 15,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m|q"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 22,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m|t"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 28,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m|q|t"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 35,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m|q"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 46,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": null,
+   "excluded_leading": [
+    "q",
+    "t"
+   ]
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 54,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": null
+  }
+ ],
+ "k1_counts": {
+  "lines.c": {
+   "emits": {
+    "confirmed": 2
+   },
+   "reads": 0
+  }
+ },
+ "links": [
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:15",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:22",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:12",
+   "b": "selectors.py:22",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:28",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:12",
+   "b": "selectors.py:28",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:35",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:46",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:54",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:12",
+   "b": "selectors.py:54",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  }
+ ],
+ "no_links": [
+  [
+   "lines.c:12",
+   "selectors.py:15"
+  ],
+  [
+   "lines.c:12",
+   "selectors.py:35"
+  ],
+  [
+   "lines.c:12",
+   "selectors.py:46"
+  ]
+ ],
+ "groups": [
+  {
+   "producers": [
+    "lines.c:11",
+    "lines.c:12"
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "claim": "K4",
+   "producers": [
+    "lines.c:11",
+    "lines.c:12"
+   ],
+   "column": 1,
+   "certainty": "candidate",
+   "outcome": "differ_boundable",
+   "text_contains": [
+    "prints the word 'm'",
+    "prints the word 't'"
+   ]
+  }
+ ],
+ "only_listed_findings": true,
+ "depends": []
+}

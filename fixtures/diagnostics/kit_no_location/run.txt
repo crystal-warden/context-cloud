@@ -1,0 +1,14 @@
+F
+======================================================================
+FAIL: test_gate_x (gates.test_web.Gate.test_gate_x)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "{ws}/gates/__init__.py", line 54, in _call_in_kit_shape
+    return _call_test_method(self, method)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Made Thing(3)
+It raised ValueError: bad thing
+Expected a new object
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s

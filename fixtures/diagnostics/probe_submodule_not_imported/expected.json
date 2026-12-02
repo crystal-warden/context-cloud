@@ -1,0 +1,20 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "main.py:3"
+  },
+  {
+   "claim": "module_at",
+   "subject": "qdesk.rules",
+   "site": "qdesk/rules.py:1"
+  }
+ ],
+ "candidates": [
+  {
+   "claim": "import_module",
+   "subject": "qdesk.rules"
+  }
+ ],
+ "note": "qdesk/rules.py exists; it was never imported, so qdesk has no attribute rules at run time. 'qdesk lacks rules' would be false"
+}

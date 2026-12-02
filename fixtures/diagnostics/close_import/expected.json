@@ -1,0 +1,10 @@
+{
+ "confirmed": [
+  {"claim": "raised_at", "site": "main.py:1"},
+  {"claim": "module_lacks", "subject": "dispostion", "module": "rules"},
+  {"claim": "defined_at", "subject": "disposition", "site": "rules.py:1"}
+ ],
+ "candidates": [
+  {"claim": "similar_name", "subject": "dispostion", "name": "disposition", "site": "rules.py:1"}
+ ]
+}

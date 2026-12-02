@@ -1,0 +1,55 @@
+{
+ "case": "E4",
+ "about": "The counters line: gn_batch.c:200 fprintf(stderr, \"counters %llu %llu %llu %llu\\n\", ...), read by xdp_userspace.parse_counters (line.split()[1:], len(parts) == 4). Same files as E1a. Labelled by hand before any extractor existed. It reads E1a's files, so E1a's labels also count as labelled when the gate looks for an unexpected confirmed row.",
+ "repo": "../E1a/repo",
+ "ast": "../E1a/ast",
+ "exit": 3,
+ "sites": [
+  {
+   "claim": "K1",
+   "file": "prismpath-ebpf/gnet/gn_batch.c",
+   "line": 200,
+   "certainty": "confirmed",
+   "arity": 5,
+   "fixed_arity": true,
+   "leading": "counters",
+   "conversions": 4
+  },
+  {
+   "claim": "K2",
+   "file": "integrations/governed_net/xdp_userspace.py",
+   "line": 87,
+   "certainty": "candidate",
+   "arity": 5,
+   "conversion": "int",
+   "reason_contains": "len(parts) == 4"
+  }
+ ],
+ "links": [
+  {
+   "claim": "K3",
+   "a": "prismpath-ebpf/gnet/gn_batch.c:200",
+   "b": "integrations/governed_net/xdp_userspace.py:87",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "invocation"
+   ]
+  }
+ ],
+ "groups": [
+  {
+   "producers": [
+    "prismpath-ebpf/gnet/gn_batch.c:200"
+   ],
+   "text_contains": [
+    "one producer"
+   ]
+  }
+ ],
+ "findings": [],
+ "only_listed_findings": false,
+ "labels_also": "../E1a"
+}

@@ -1,0 +1,15 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "main.py:1"
+  },
+  {
+   "claim": "module_absent",
+   "subject": "collection"
+  }
+ ],
+ "candidates": [],
+ "no_candidates": true,
+ "note": "the map knows the workspace, not the standard library: it says the module is not in the workspace and guesses nothing"
+}

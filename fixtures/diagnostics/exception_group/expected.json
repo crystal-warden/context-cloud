@@ -1,0 +1,13 @@
+{
+ "confirmed": [
+  {"claim": "raised_at", "site": "nights.py:5"},
+  {"claim": "not_defined", "subject": "lmit", "module": "nights"},
+  {"claim": "defined_at", "subject": "LIMIT", "site": "nights.py:1"}
+ ],
+ "candidates": [
+  {"claim": "similar_name", "subject": "lmit", "name": "LIMIT", "site": "nights.py:1"}
+ ],
+ "unknown": [
+  {"claim": "cause"}
+ ]
+}

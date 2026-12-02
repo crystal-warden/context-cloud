@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 3, in <module>
+    print(Rule().holds(12))
+          ~~~~~~~~~~~~^^^^
+  File "{ws}/rules.py", line 6, in holds
+    return units > HOLD_TRESHOLD
+                   ^^^^^^^^^^^^^
+NameError: name 'HOLD_TRESHOLD' is not defined. Did you mean: 'HOLD_THRESHOLD'?

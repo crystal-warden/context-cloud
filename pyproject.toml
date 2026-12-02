@@ -1,0 +1,21 @@
+[project]
+name = "contextcloud"
+version = "0.1.0"
+license = "Apache-2.0"
+description = "A local semantic index and call certainty analyzer for Python repositories"
+requires-python = ">=3.11"   # tomllib, for requirements.toml and formats.toml
+dependencies = ["jedi==0.20.1", "parso==0.8.7"]
+
+[project.scripts]
+contextcloud = "contextcloud.cli:main"
+
+[project.optional-dependencies]
+test = ["pytest", "hypothesis==6.170.14"]
+bench = ["duckdb==1.5.6"]
+mcp = ["mcp==2.3.0"]
+
+[tool.setuptools.packages.find]
+include = ["contextcloud*"]
+
+[tool.pytest.ini_options]
+markers = ["slow: a long running check, skipped unless CC_SLOW=1"]

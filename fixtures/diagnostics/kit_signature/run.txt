@@ -1,0 +1,24 @@
+F
+======================================================================
+FAIL: test_gate_the_rules_do_not_know_about_the_report (gates.test_pkg.Gate.test_gate_the_rules_do_not_know_about_the_report)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "{ws}/gates/expect.py", line 51, in check_call
+    got = fn(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^
+TypeError: disposition() missing 1 required positional argument: 'site'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "{ws}/gates/__init__.py", line 54, in _call_in_kit_shape
+    return _call_test_method(self, method)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Called disposition('damaged carton', 9)
+It raised TypeError: disposition() missing 1 required positional argument: 'site'
+Expected it to return 'rework'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.003s
+
+FAILED (failures=1)

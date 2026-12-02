@@ -1,0 +1,14 @@
+[
+ {
+  "write": {
+   "desk.py": "def tally(units):\n    \"\"\"The sum of a night's units.\"\"\"\n    return sum(units)\n\n\ndef banner():\n    return \"Quality desk\"\n\n\ndef report(units):\n    return f\"{banner()}: {tally(units)} units\"\n",
+   "gates/__init__.py": "",
+   "gates/test_desk.py": "import unittest\n\nimport desk\n\n\nclass Gate(unittest.TestCase):\n    def test_tally(self):\n        self.assertEqual(desk.tally([12, 4, 6]), 22)\n"
+  }
+ },
+ {
+  "write": {
+   "desk.py": "def tally(units):\n    \"\"\"The sum of a night's units.\"\"\"\n    return sum(units) - 1\n\n\ndef banner():\n    return \"Quality desk\"\n\n\ndef report(units):\n    return f\"{banner()}: {tally(units)} units\"\n"
+  }
+ }
+]

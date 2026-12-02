@@ -1,0 +1,8 @@
+{
+ "confirmed": [
+  {"claim": "signature", "subject": "disposition", "site": "qdesk/rules.py:4", "params": ["category", "units", "site", "threshold"]}
+ ],
+ "unknown": [
+  {"claim": "cause"}
+ ]
+}

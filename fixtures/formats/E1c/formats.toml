@@ -1,0 +1,10 @@
+# The gn decision line declaration for the E1c fixture.
+[[format]]
+id = "gn-decision-line/1"
+statement = "one line per frame: outcome reason edge cause emitted request_id cmd hclass arg0 arg1 name_len data_len handle image_index src_port src_ip"
+producers = ["prismpath-ebpf/gnet/gn_loader.c::test_run", "prismpath-ebpf/gnet/gn_batch.c::main"]
+consumers = ["integrations/governed_net/xdp_userspace.py::_parse"]
+[format.fields.edge]
+position = 3
+meaningful_when = "emitted != 0"
+sentinel = -1

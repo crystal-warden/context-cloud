@@ -1,0 +1,30 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "report.py:2"
+  },
+  {
+   "claim": "not_defined",
+   "subject": "disposition",
+   "module": "report"
+  },
+  {
+   "claim": "not_imported",
+   "subject": "disposition",
+   "module": "report"
+  },
+  {
+   "claim": "defined_at",
+   "subject": "disposition",
+   "site": "rules.py:1"
+  }
+ ],
+ "candidates": [
+  {
+   "claim": "import_from",
+   "subject": "disposition",
+   "module": "rules"
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+{
+ "confirmed": [
+  {"claim": "raised_at", "site": "main.py:3"},
+  {"claim": "signature", "subject": "Lot.held", "site": "lots.py:2", "params": ["self", "threshold"]}
+ ],
+ "candidates": []
+}

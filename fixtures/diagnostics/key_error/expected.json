@@ -1,0 +1,16 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "transform.py:2"
+  }
+ ],
+ "candidates": [],
+ "no_candidates": true,
+ "unknown": [
+  {
+   "claim": "cause"
+  }
+ ],
+ "note": "the index cannot say where vendor_id was meant to come from; no cause may be guessed"
+}

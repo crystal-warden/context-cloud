@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 1, in <module>
+    import report
+  File "{ws}/report.py", line 2
+    return sum(units
+              ^
+SyntaxError: '(' was never closed

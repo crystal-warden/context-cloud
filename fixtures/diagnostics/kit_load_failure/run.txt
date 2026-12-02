@@ -1,0 +1,31 @@
+FF
+======================================================================
+FAIL: test_gate_disposition_comes_from_another_module (gates.test_pkg.Gate.test_gate_disposition_comes_from_another_module)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "{ws}/gates/__init__.py", line 54, in _call_in_kit_shape
+    return _call_test_method(self, method)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Ran python triage.py today.csv
+It printed
+    (nothing)
+then raised NameError: name 'holdd' is not defined (qdesk/rules.py, line 9)
+Expected it to run to the end
+
+======================================================================
+FAIL: test_gate_the_rules_do_not_know_about_the_report (gates.test_pkg.Gate.test_gate_the_rules_do_not_know_about_the_report)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "{ws}/gates/__init__.py", line 54, in _call_in_kit_shape
+    return _call_test_method(self, method)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Ran python triage.py today.csv
+It printed
+    (nothing)
+then raised NameError: name 'holdd' is not defined (qdesk/rules.py, line 9)
+Expected it to run to the end
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.003s
+
+FAILED (failures=2)

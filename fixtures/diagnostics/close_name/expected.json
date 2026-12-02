@@ -1,0 +1,10 @@
+{
+ "confirmed": [
+  {"claim": "raised_at", "site": "money.py:6"},
+  {"claim": "not_defined", "subject": "charge_rate", "module": "money"},
+  {"claim": "defined_at", "subject": "chargeback_rate", "site": "money.py:1"}
+ ],
+ "candidates": [
+  {"claim": "similar_name", "subject": "charge_rate", "name": "chargeback_rate", "site": "money.py:1"}
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "lot.py:6"
+  },
+  {
+   "claim": "defined_at",
+   "subject": "Lot",
+   "site": "lot.py:1"
+  }
+ ],
+ "candidates": [
+  {
+   "claim": "similar_attribute",
+   "subject": "untis",
+   "name": "units",
+   "site": "lot.py:3"
+  }
+ ]
+}

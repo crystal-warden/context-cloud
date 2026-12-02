@@ -1,0 +1,17 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "main.py:4"
+  }
+ ],
+ "candidates": [],
+ "no_candidates": true,
+ "unknown": [
+  {
+   "claim": "stale",
+   "subject": "main.py"
+  }
+ ],
+ "note": "main.py changed after the run: nothing is said about its names from the index"
+}

@@ -1,0 +1,24 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "b.py:1"
+  },
+  {
+   "claim": "defined_at",
+   "subject": "rate",
+   "site": "a.py:4"
+  },
+  {
+   "claim": "import_cycle",
+   "subject": "a,b"
+  }
+ ],
+ "candidates": [
+  {
+   "claim": "circular_import",
+   "subject": "a,b"
+  }
+ ],
+ "note": "rate exists in a; the failure is the cycle, so module_lacks must not be confirmed"
+}

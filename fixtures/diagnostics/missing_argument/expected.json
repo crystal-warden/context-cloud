@@ -1,0 +1,18 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "main.py:4"
+  },
+  {
+   "claim": "signature",
+   "subject": "due_date",
+   "site": "capa.py:4",
+   "params": [
+    "found_on",
+    "severity"
+   ]
+  }
+ ],
+ "candidates": []
+}

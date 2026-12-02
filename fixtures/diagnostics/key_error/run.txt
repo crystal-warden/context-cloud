@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 3, in <module>
+    print(process([{"vendor": "ACME"}]))
+          ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "{ws}/pipeline.py", line 5, in process
+    return [normalize(r) for r in records]
+            ~~~~~~~~~^^^
+  File "{ws}/transform.py", line 2, in normalize
+    return record["vendor_id"]
+           ~~~~~~^^^^^^^^^^^^^
+KeyError: 'vendor_id'

@@ -1,0 +1,250 @@
+{
+ "orders.py:6:4-6:10": {
+  "boundToType": null,
+  "declaration": {
+   "category": 5,
+   "kind": 0,
+   "name": "charge",
+   "node": {
+    "range": {
+     "end": {
+      "character": 10,
+      "line": 0
+     },
+     "start": {
+      "character": 4,
+      "line": 0
+     }
+    },
+    "uri": "{root}/payments.py"
+   }
+  },
+  "flags": 4,
+  "id": 3,
+  "kind": 2,
+  "returnType": {
+   "declaration": null,
+   "flags": 0,
+   "id": 1,
+   "kind": 0,
+   "name": "any",
+   "possibleType": null,
+   "typeAliasInfo": null
+  },
+  "specializedTypes": {
+   "parameterDefaultTypes": null,
+   "parameterTypes": [
+    {
+     "declaration": null,
+     "flags": 0,
+     "id": 2,
+     "kind": 0,
+     "name": "any",
+     "possibleType": null,
+     "typeAliasInfo": null
+    }
+   ],
+   "returnType": {
+    "declaration": null,
+    "flags": 0,
+    "id": 1,
+    "kind": 0,
+    "name": "any",
+    "possibleType": null,
+    "typeAliasInfo": null
+   }
+  },
+  "typeAliasInfo": null
+ },
+ "orders.py:7:4-7:19": {
+  "boundToType": null,
+  "declaration": {
+   "category": 5,
+   "kind": 0,
+   "name": "charge",
+   "node": {
+    "range": {
+     "end": {
+      "character": 10,
+      "line": 0
+     },
+     "start": {
+      "character": 4,
+      "line": 0
+     }
+    },
+    "uri": "{root}/payments.py"
+   }
+  },
+  "flags": 4,
+  "id": 3,
+  "kind": 2,
+  "returnType": {
+   "declaration": null,
+   "flags": 0,
+   "id": 1,
+   "kind": 0,
+   "name": "any",
+   "possibleType": null,
+   "typeAliasInfo": null
+  },
+  "specializedTypes": {
+   "parameterDefaultTypes": null,
+   "parameterTypes": [
+    {
+     "declaration": null,
+     "flags": 0,
+     "id": 2,
+     "kind": 0,
+     "name": "any",
+     "possibleType": null,
+     "typeAliasInfo": null
+    }
+   ],
+   "returnType": {
+    "declaration": null,
+    "flags": 0,
+    "id": 1,
+    "kind": 0,
+    "name": "any",
+    "possibleType": null,
+    "typeAliasInfo": null
+   }
+  },
+  "typeAliasInfo": null
+ },
+ "orders.py:8:8-8:12": {
+  "declaration": {
+   "category": 6,
+   "kind": 0,
+   "name": "Cart",
+   "node": {
+    "range": {
+     "end": {
+      "character": 10,
+      "line": 0
+     },
+     "start": {
+      "character": 6,
+      "line": 0
+     }
+    },
+    "uri": "{root}/cart.py"
+   }
+  },
+  "flags": 1,
+  "id": 1,
+  "kind": 3,
+  "literalValue": null,
+  "typeAliasInfo": null,
+  "typeArgs": null
+ },
+ "orders.py:9:4-9:9": {
+  "boundToType": {
+   "declaration": {
+    "category": 6,
+    "kind": 0,
+    "name": "Cart",
+    "node": {
+     "range": {
+      "end": {
+       "character": 10,
+       "line": 0
+      },
+      "start": {
+       "character": 6,
+       "line": 0
+      }
+     },
+     "uri": "{root}/cart.py"
+    }
+   },
+   "flags": 2,
+   "id": 1,
+   "kind": 3,
+   "literalValue": null,
+   "typeAliasInfo": null,
+   "typeArgs": null
+  },
+  "declaration": {
+   "category": 5,
+   "kind": 0,
+   "name": "add",
+   "node": {
+    "range": {
+     "end": {
+      "character": 11,
+      "line": 1
+     },
+     "start": {
+      "character": 8,
+      "line": 1
+     }
+    },
+    "uri": "{root}/cart.py"
+   }
+  },
+  "flags": 4,
+  "id": 5,
+  "kind": 2,
+  "returnType": {
+   "declaration": null,
+   "flags": 0,
+   "id": 2,
+   "kind": 0,
+   "name": "any",
+   "possibleType": null,
+   "typeAliasInfo": null
+  },
+  "specializedTypes": {
+   "parameterDefaultTypes": null,
+   "parameterTypes": [
+    {
+     "declaration": {
+      "category": 6,
+      "kind": 0,
+      "name": "Cart",
+      "node": {
+       "range": {
+        "end": {
+         "character": 10,
+         "line": 0
+        },
+        "start": {
+         "character": 6,
+         "line": 0
+        }
+       },
+       "uri": "{root}/cart.py"
+      }
+     },
+     "flags": 2,
+     "id": 3,
+     "kind": 3,
+     "literalValue": null,
+     "typeAliasInfo": null,
+     "typeArgs": null
+    },
+    {
+     "declaration": null,
+     "flags": 0,
+     "id": 4,
+     "kind": 0,
+     "name": "any",
+     "possibleType": null,
+     "typeAliasInfo": null
+    }
+   ],
+   "returnType": {
+    "declaration": null,
+    "flags": 0,
+    "id": 2,
+    "kind": 0,
+    "name": "any",
+    "possibleType": null,
+    "typeAliasInfo": null
+   }
+  },
+  "typeAliasInfo": null
+ }
+}

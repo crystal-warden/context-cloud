@@ -1,0 +1,25 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "main.py:1"
+  },
+  {
+   "claim": "module_lacks",
+   "subject": "Finding",
+   "module": "model"
+  },
+  {
+   "claim": "defined_at",
+   "subject": "Finding",
+   "site": "rules.py:1"
+  }
+ ],
+ "candidates": [
+  {
+   "claim": "import_from",
+   "subject": "Finding",
+   "module": "rules"
+  }
+ ]
+}

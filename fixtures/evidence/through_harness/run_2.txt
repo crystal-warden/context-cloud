@@ -1,0 +1,14 @@
+test_gate_rule (gates.test_rules.Gate.test_gate_rule) ... FAIL
+
+======================================================================
+FAIL: test_gate_rule (gates.test_rules.Gate.test_gate_rule)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "{ws}/gates/expect.py", line 2, in check_call
+    test.assertEqual(fn(*args, **kwargs), expected)
+AssertionError: 'rework' != 'hold'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (failures=1)

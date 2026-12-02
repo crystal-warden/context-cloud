@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "{ws}/main.py", line 3, in <module>
+    print(qdesk.rules.disposition(12))
+          ^^^^^^^^^^^
+AttributeError: module 'qdesk' has no attribute 'rules'

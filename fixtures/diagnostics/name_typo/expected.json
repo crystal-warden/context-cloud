@@ -1,0 +1,26 @@
+{
+ "confirmed": [
+  {
+   "claim": "raised_at",
+   "site": "main.py:4"
+  },
+  {
+   "claim": "not_defined",
+   "subject": "untis",
+   "module": "main"
+  },
+  {
+   "claim": "defined_at",
+   "subject": "units",
+   "site": "main.py:2"
+  }
+ ],
+ "candidates": [
+  {
+   "claim": "similar_name",
+   "subject": "untis",
+   "name": "units",
+   "site": "main.py:2"
+  }
+ ]
+}

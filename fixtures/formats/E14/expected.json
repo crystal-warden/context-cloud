@@ -1,0 +1,183 @@
+{
+ "case": "E14",
+ "about": "Round 5: a positive `if` whose body holds the split, the test a tuple `startswith` and other words under `or` (a string `startswith`, a comparison of the first part), the selection every word named, written sorted; a test beside an unreadable one under `or` says nothing. Written for this fixture and labelled by hand before the fix.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 3,
+ "sites": [
+  {
+   "claim": "K1",
+   "file": "lines.c",
+   "line": 11,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "m"
+  },
+  {
+   "claim": "K1",
+   "file": "lines.c",
+   "line": 12,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "t"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 14,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m|q|w"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 21,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "q|t"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 27,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m|t"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 37,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": null
+  }
+ ],
+ "k1_counts": {
+  "lines.c": {
+   "emits": {
+    "confirmed": 2
+   },
+   "reads": 0
+  }
+ },
+ "links": [
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:14",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:12",
+   "b": "selectors.py:21",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:27",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:12",
+   "b": "selectors.py:27",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:37",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:12",
+   "b": "selectors.py:37",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  }
+ ],
+ "no_links": [
+  [
+   "lines.c:12",
+   "selectors.py:14"
+  ],
+  [
+   "lines.c:11",
+   "selectors.py:21"
+  ]
+ ],
+ "groups": [
+  {
+   "producers": [
+    "lines.c:11",
+    "lines.c:12"
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "claim": "K4",
+   "producers": [
+    "lines.c:11",
+    "lines.c:12"
+   ],
+   "column": 1,
+   "certainty": "candidate",
+   "outcome": "differ_boundable",
+   "text_contains": [
+    "prints the word 'm'",
+    "prints the word 't'"
+   ]
+  }
+ ],
+ "only_listed_findings": true,
+ "depends": []
+}
