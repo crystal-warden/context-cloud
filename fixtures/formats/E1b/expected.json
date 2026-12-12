@@ -1,0 +1,198 @@
+{
+ "case": "E1b",
+ "about": "The same files after the fix: frame_batch.c prints ring_used ? out->edge : -1 in column 3, one line lower. Written for this fixture and labelled by hand before any extractor existed.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 0,
+ "sites": [
+  {
+   "claim": "K1",
+   "file": "device/frame_loader.c",
+   "line": 24,
+   "certainty": "confirmed",
+   "arity": 16,
+   "fixed_arity": true,
+   "columns": {
+    "3": {
+     "shape": "conditional_literal",
+     "literal": -1,
+     "condition_column": 5,
+     "text": "have_event ? ev.edge : -1"
+    },
+    "5": {
+     "shape": "plain",
+     "text": "have_event"
+    }
+   }
+  },
+  {
+   "claim": "K1",
+   "file": "device/frame_batch.c",
+   "line": 40,
+   "certainty": "confirmed",
+   "arity": 16,
+   "fixed_arity": true,
+   "columns": {
+    "3": {
+     "shape": "conditional_literal",
+     "literal": -1,
+     "condition_column": 5,
+     "text": "ring_used ? out->edge : -1"
+    },
+    "5": {
+     "shape": "plain",
+     "text": "ring_used"
+    }
+   }
+  },
+  {
+   "claim": "K1",
+   "file": "device/frame_batch.c",
+   "line": 45,
+   "certainty": "confirmed",
+   "arity": 5,
+   "fixed_arity": true
+  },
+  {
+   "claim": "K1",
+   "file": "device/frame_loader.c",
+   "line": 34,
+   "certainty": "candidate",
+   "fixed_arity": false,
+   "reason_contains": "in a loop"
+  },
+  {
+   "claim": "K2",
+   "file": "reader/decision_reader.py",
+   "line": 59,
+   "certainty": "confirmed",
+   "arity": 16,
+   "conversion": "int",
+   "names": [
+    "outcome",
+    "reason",
+    "edge",
+    "cause",
+    "emitted",
+    "request_id",
+    "cmd",
+    "hclass",
+    "arg0",
+    "arg1",
+    "name_len",
+    "data_len",
+    "handle",
+    "image_index",
+    "src_port",
+    "src_ip"
+   ]
+  },
+  {
+   "claim": "K2",
+   "file": "reader/decision_reader.py",
+   "line": 70,
+   "certainty": "candidate",
+   "arity": 5,
+   "conversion": "int"
+  }
+ ],
+ "k1_counts": {
+  "device/frame_batch.c": {
+   "emits": {
+    "confirmed": 2
+   },
+   "reads": 1
+  },
+  "device/frame_loader.c": {
+   "emits": {
+    "confirmed": 3,
+    "candidate": 1
+   },
+   "reads": 1
+  }
+ },
+ "links": [
+  {
+   "claim": "K3",
+   "a": "device/frame_batch.c:40",
+   "b": "reader/decision_reader.py:59",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "names",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "device/frame_loader.c:24",
+   "b": "device/frame_batch.c:40",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "identical_literal",
+    "names_other"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "device/frame_batch.c:45",
+   "b": "reader/decision_reader.py:70",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "invocation"
+   ]
+  }
+ ],
+ "findings": [],
+ "only_listed_findings": true,
+ "depends": [
+  {
+   "claim": "K5",
+   "field": "edge",
+   "file": "reader/audit_compare.py",
+   "line": 16,
+   "guard_line": 15,
+   "certainty": "candidate",
+   "reason_contains": "ok"
+  },
+  {
+   "claim": "K5",
+   "field": "edge",
+   "file": "reader/receipt_log.py",
+   "line": 16,
+   "via": "reader/audit_gate.py:19",
+   "certainty": "candidate"
+  }
+ ],
+ "equal_columns": {
+  "producers": [
+   "device/frame_loader.c:24",
+   "device/frame_batch.c:40"
+  ],
+  "columns": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16
+  ]
+ }
+}

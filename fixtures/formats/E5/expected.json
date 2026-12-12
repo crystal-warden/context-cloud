@@ -1,0 +1,17 @@
+{
+ "case": "E5",
+ "about": "Round 2 (a): a literal holding a UTF-8 em dash, which clang writes as octal byte escapes; the round 1 held-out run recorded loader.c:497, :587 and :782 with the bytes read as separate characters. Labelled by hand before the fix.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 0,
+ "sites": [
+  {"claim": "K1", "file": "banner.c", "line": 8, "certainty": "confirmed", "fixed_arity": false, "literal": "  ALL PASS — every vector routed identically\n"},
+  {"claim": "K1", "file": "banner.c", "line": 9, "certainty": "confirmed", "fixed_arity": false, "literal": "summary — %u of %u\n"},
+  {"claim": "K1", "file": "banner.c", "line": 10, "certainty": "confirmed", "arity": 2, "fixed_arity": true, "literal": "%u %u\n"}
+ ],
+ "k1_counts": {"banner.c": {"emits": {"confirmed": 3}, "reads": 0}},
+ "links": [],
+ "findings": [],
+ "only_listed_findings": true,
+ "depends": []
+}

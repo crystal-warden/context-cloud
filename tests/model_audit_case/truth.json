@@ -1,0 +1,21 @@
+{
+ "about": "What each of the five decorator calls reaches when the code runs (tests/test_model_audit.py checks it by running the code). scip-python 0.6.8 genuinely disagreed with Context Cloud at all five before the `returned` certification rule landed; `module.name` is the module level name the call reads, whose bound object is the function that runs.",
+ "note": "The `returned` certification rule made the three sites where Context Cloud was wrong (`deco.py:9`, `deco_hop.py:26`, `deco_hop2.py:26`) `unknown`, so they are no longer contested; only `deco_ok.py:15` and `deco_reg.py:30` remain contested, and Context Cloud is right at both.",
+ "sites": [
+  {"trace": "deco.py:9", "module": "deco", "name": "charge", "target": "deco.post", "line": 1,
+   "context_cloud": "deco.refund", "other": "deco.charge", "right": "neither",
+   "why": "@deco_0 runs when `def charge` runs and returns the global post, which is then the first def post (line 1); post is defined again and rebound to refund only later"},
+  {"trace": "deco_hop.py:26", "module": "deco_hop", "name": "charge", "target": "deco_hop.charge", "line": 14,
+   "context_cloud": "deco_hop.stub", "other": "deco_hop.charge", "right": "other",
+   "why": "@pick calls chooser, which is still the first def chooser (returns fn) when the decorator runs; chooser = swap_in comes later"},
+  {"trace": "deco_hop2.py:26", "module": "deco_hop2", "name": "charge", "target": "deco_hop2.charge", "line": 14,
+   "context_cloud": "deco_hop2.stub", "other": "deco_hop2.charge", "right": "other",
+   "why": "@pick calls keep, still the def keep (returns fn) when the decorator runs; keep = drop comes later"},
+  {"trace": "deco_ok.py:15", "module": "deco_ok", "name": "charge", "target": "deco_ok.audit_log", "line": 1,
+   "context_cloud": "deco_ok.audit_log", "other": "deco_ok.charge", "right": "context_cloud",
+   "why": "@replace_with_log returns audit_log, defined once and never rebound"},
+  {"trace": "deco_reg.py:30", "module": "deco_reg", "name": "hold", "target": "deco_reg.fallback", "line": 9,
+   "context_cloud": "deco_reg.fallback", "other": "deco_reg.hold", "right": "context_cloud",
+   "why": "@register returns hold, then @swap (applied last) returns fallback"}
+ ]
+}

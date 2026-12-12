@@ -1,0 +1,10 @@
+# The frame decision line declaration for the E1c fixture.
+[[format]]
+id = "frame-decision-line/1"
+statement = "one line per frame: outcome reason edge cause emitted request_id cmd hclass arg0 arg1 name_len data_len handle image_index src_port src_ip"
+producers = ["device/frame_loader.c::run_frames", "device/frame_batch.c::main"]
+consumers = ["reader/decision_reader.py::_parse"]
+[format.fields.edge]
+position = 3
+meaningful_when = "emitted != 0"
+sentinel = -1

@@ -1,0 +1,24 @@
+{
+ "case": "E8",
+ "about": "Round 2 (d): embed.py compiles lib/eval.c with -DEVAL_NO_MAIN, which removes main (the preprocessor) and with it the only caller of the static mode_eval; cli.py compiles it without. The link from each print to embed.py is unknown, saying the build leaves the print out; the link to cli.py stands as a candidate. Labelled by hand before the fix.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 0,
+ "sites": [
+  {"claim": "K1", "file": "lib/eval.c", "line": 11, "certainty": "confirmed", "arity": 3, "fixed_arity": true, "leading": "match"},
+  {"claim": "K1", "file": "lib/eval.c", "line": 20, "certainty": "confirmed", "arity": 3, "fixed_arity": true, "leading": "done"},
+  {"claim": "K2", "file": "embed.py", "line": 11, "certainty": "confirmed", "arity": 3, "leading": "match"},
+  {"claim": "K2", "file": "embed.py", "line": 18, "certainty": "confirmed", "arity": 3, "leading": "done"},
+  {"claim": "K2", "file": "cli.py", "line": 11, "certainty": "confirmed", "arity": 3, "leading": "match"}
+ ],
+ "k1_counts": {"lib/eval.c": {"emits": {"confirmed": 2}, "reads": 0}},
+ "links": [
+  {"claim": "K3", "a": "lib/eval.c:11", "b": "embed.py:11", "origin": "inferred", "certainty": "unknown", "reason_contains": ["-DEVAL_NO_MAIN", "mode_eval"]},
+  {"claim": "K3", "a": "lib/eval.c:20", "b": "embed.py:18", "origin": "inferred", "certainty": "unknown", "reason_contains": ["-DEVAL_NO_MAIN", "#ifndef EVAL_NO_MAIN"]},
+  {"claim": "K3", "a": "lib/eval.c:11", "b": "cli.py:11", "origin": "inferred", "certainty": "candidate", "signs": ["arity", "conversions", "source", "invocation"]}
+ ],
+ "groups": [{"producers": ["lib/eval.c:11"], "text_contains": ["one producer"]}],
+ "findings": [],
+ "only_listed_findings": true,
+ "depends": []
+}

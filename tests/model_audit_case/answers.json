@@ -1,0 +1,60 @@
+{
+ "model": "gemma4",
+ "prompt_version": "model-audit/1",
+ "answers": {
+  "deco.py:9": {
+   "answer": "```json\n{\n  \"trace\": [\n    \"deco.py:3: deco_0 is defined\",\n    \"deco.py:1: post is defined as a function returning 7\",\n    \"deco.py:5: @deco_0 is applied to charge\",\n    \"deco.py:6: charge is defined\",\n    \"deco.py:4: deco_0(charge) is called, returning the current value of post (the function returning 7)\",\n    \"deco.py:6: the name charge is bound to the result of deco_0(charge), which is the function post (returning 7)\",\n    \"deco.py:8: blk0 is defined\",\n    \"deco.py:10: post is redefined as a function returning 1\",\n    \"deco.py:12: refund is defined\",\n    \"deco.py:14: post is rebound to the function refund\",\n    \"deco.py:15: blk1 is defined\",\n    \"deco.py:17: run is defined\",\n    \"deco.py:19: blk0 is called\",\n    \"deco.py:9: charge() is called; charge currently holds the function post (defined at line 1)\"\n  ],\n  \"target\": \"deco.post\",\n  \"definition\": \"deco.py:1\",\n  \"quoted\": [\n    {\n      \"file\": \"deco.py\",\n      \"line\": 1,\n      \"text\": \"def post():\"\n    }\n  ]\n}\n```",
+   "usage": {
+    "prompt_tokens": 880,
+    "total_tokens": 1233,
+    "completion_tokens": 353,
+    "prompt_tokens_details": null
+   }
+  },
+  "deco_hop.py:26": {
+   "answer": "```json\n{\n  \"trace\": [\n    \"deco_hop.py:13: @pick is applied to the charge function\",\n    \"deco_hop.py:9: pick(charge) is called\",\n    \"deco_hop.py:10: chooser(charge) is called\",\n    \"deco_hop.py:22: chooser is now bound to swap_in\",\n    \"deco_hop.py:10: swap_in(charge) is called\",\n    \"deco_hop.py:19: swap_in returns stub\",\n    \"deco_hop.py:13: the name charge is bound to the return value of @pick, which is stub\",\n    \"deco_hop.py:26: charge() is called, which now refers to stub\"\n  ],\n  \"target\": \"deco_hop.stub\",\n  \"definition\": \"deco_hop.py:1\",\n  \"quoted\": [\n    {\n      \"file\": \"deco_hop.py\",\n      \"line\": 22,\n      \"text\": \"chooser = swap_in\"\n    },\n    {\n      \"file\": \"deco_hop.py\",\n      \"line\": 19,\n      \"text\": \"    return stub\"\n    }\n  ]\n}\n```",
+   "usage": {
+    "prompt_tokens": 883,
+    "total_tokens": 1182,
+    "completion_tokens": 299,
+    "prompt_tokens_details": null
+   }
+  },
+  "deco_hop2.py:26": {
+   "answer": "```json\n{\n  \"trace\": [\n    \"deco_hop2.py:13: @pick is applied to charge. The function charge is passed to pick.\",\n    \"deco_hop2.py:9: pick(fn) is called with fn=charge.\",\n    \"deco_hop2.py:10: keep(fn) is called with fn=charge. At this moment, keep is still the function defined at line 5.\",\n    \"deco_hop2.py:5: keep(fn) returns fn (charge).\",\n    \"deco_hop2.py:10: pick returns the result of keep(charge), which is charge.\",\n    \"deco_hop2.py:14: The name charge is bound to the function returned by @pick, which is the original charge function.\",\n    \"deco_hop2.py:22: The name keep is reassigned to the function drop.\",\n    \"deco_hop2.py:26: charge() is called. The name charge refers to the function defined at line 14.\",\n    \"deco_hop2.py:14: The call reaches the function charge.\"\n  ],\n  \"target\": \"deco_hop2.charge\",\n  \"definition\": \"deco_hop2.py:14\",\n  \"quoted\": [\n    {\n      \"file\": \"deco_hop2.py\",\n      \"line\": 14,\n      \"text\": \"def charge():\"\n    }\n  ]\n}\n```",
+   "usage": {
+    "prompt_tokens": 892,
+    "total_tokens": 1233,
+    "completion_tokens": 341,
+    "prompt_tokens_details": null
+   }
+  },
+  "deco_ok.py:15": {
+   "answer": "```json\n{\n  \"trace\": [\n    \"deco_ok.py:10: the function 'charge' is defined\",\n    \"deco_ok.py:5: 'replace_with_log' is called with 'charge' as 'fn'\",\n    \"deco_ok.py:6: 'replace_with_log' returns 'audit_log'\",\n    \"deco_ok.py:9: the name 'charge' is rebound to the return value of 'replace_with_log', which is 'audit_log'\",\n    \"deco_ok.py:15: 'charge()' is called, which now refers to 'audit_log'\"\n  ],\n  \"target\": \"deco_ok.audit_log\",\n  \"definition\": \"deco_ok.py:1\",\n  \"quoted\": [\n    {\n      \"file\": \"deco_ok.py\",\n      \"line\": 6,\n      \"text\": \"    return audit_log\"\n    }\n  ]\n}\n```",
+   "usage": {
+    "prompt_tokens": 822,
+    "total_tokens": 1051,
+    "completion_tokens": 229,
+    "prompt_tokens_details": null
+   }
+  },
+  "deco_reg.py:30": {
+   "answer": "```json\n{\n  \"trace\": [\n    \"deco_reg.py:17: @register is applied to ship\",\n    \"deco_reg.py:4: register(ship) adds 'ship' to HANDLERS and returns ship\",\n    \"deco_reg.py:23: @register is applied to hold\",\n    \"deco_reg.py:4: register(hold) adds 'hold' to HANDLERS and returns hold\",\n    \"deco_reg.py:22: @swap is applied to the result of @register(hold), which is hold\",\n    \"deco_reg.py:13: swap(hold) returns fallback\",\n    \"deco_reg.py:24: the name 'hold' in the module scope is bound to the return value of @swap(@register(hold)), which is fallback\",\n    \"deco_reg.py:30: hold() is called, where hold is currently bound to fallback\"\n  ],\n  \"target\": \"deco_reg.fallback\",\n  \"definition\": \"deco_reg.py:9\",\n  \"quoted\": [\n    {\n      \"file\": \"deco_reg.py\",\n      \"line\": 14,\n      \"text\": \"    return fallback\"\n    }\n  ]\n}\n```",
+   "usage": {
+    "prompt_tokens": 930,
+    "total_tokens": 1224,
+    "completion_tokens": 294,
+    "prompt_tokens_details": null
+   }
+  }
+ },
+ "constructed_note": "Hand-written test inputs for tests/test_model_audit.py, not model output: after the `returned` rule made `deco.py:9`, `deco_hop.py:26` and `deco_hop2.py:26` unknown, only `deco_ok.py:15` and `deco_reg.py:30` remain contested (where gemma4's real recorded answers above both produce `context_cloud`), so these exercise the `other` and `neither` verdict kinds on the surviving contests.",
+ "constructed": {
+  "deco_ok.py:15": {
+   "other": "```json\n{\n  \"trace\": [\n    \"deco_ok.py:10: charge is defined\",\n    \"deco_ok.py:15: charge() is called, reaching deco_ok.charge\"\n  ],\n  \"target\": \"deco_ok.charge\",\n  \"definition\": \"deco_ok.py:10\",\n  \"quoted\": [\n    {\n      \"file\": \"deco_ok.py\",\n      \"line\": 10,\n      \"text\": \"def charge():\"\n    }\n  ]\n}\n```"
+  },
+  "deco_reg.py:30": {
+   "neither": "```json\n{\n  \"trace\": [\n    \"deco_reg.py:18: ship is defined\",\n    \"deco_reg.py:30: hold() is called, reaching deco_reg.ship\"\n  ],\n  \"target\": \"deco_reg.ship\",\n  \"definition\": \"deco_reg.py:18\",\n  \"quoted\": [\n    {\n      \"file\": \"deco_reg.py\",\n      \"line\": 18,\n      \"text\": \"def ship():\"\n    }\n  ]\n}\n```"
+  }
+ }
+}

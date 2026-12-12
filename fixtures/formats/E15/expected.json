@@ -1,0 +1,156 @@
+{
+ "case": "E15",
+ "about": "Round 5: one split, a dispatch on its first part after it. Each branch reads its own columns and is a reader with its own leading word and arity, its row at the branch's own read (14: m, 3 columns; 17: t, 2 columns; 20: q, 4 columns). `read_first` reads every line of its arity before it dispatches, so no word selects its lines (the scope's rule for an unread selection): its row at the split states no word and groups the producers of 3 columns, one candidate finding on column 1. Written for this fixture and labelled by hand before the fix.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 3,
+ "sites": [
+  {
+   "claim": "K1",
+   "file": "lines.c",
+   "line": 11,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "m"
+  },
+  {
+   "claim": "K1",
+   "file": "lines.c",
+   "line": 12,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "t"
+  },
+  {
+   "claim": "K2",
+   "file": "dispatch.py",
+   "line": 14,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m"
+  },
+  {
+   "claim": "K2",
+   "file": "dispatch.py",
+   "line": 17,
+   "certainty": "confirmed",
+   "arity": 2,
+   "leading": "t"
+  },
+  {
+   "claim": "K2",
+   "file": "dispatch.py",
+   "line": 20,
+   "certainty": "confirmed",
+   "arity": 4,
+   "leading": "q"
+  },
+  {
+   "claim": "K2",
+   "file": "dispatch.py",
+   "line": 26,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": null
+  }
+ ],
+ "k1_counts": {
+  "lines.c": {
+   "emits": {
+    "confirmed": 2
+   },
+   "reads": 0
+  }
+ },
+ "links": [
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "dispatch.py:14",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "dispatch.py:26",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:12",
+   "b": "dispatch.py:26",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  }
+ ],
+ "no_links": [
+  [
+   "lines.c:12",
+   "dispatch.py:14"
+  ],
+  [
+   "lines.c:11",
+   "dispatch.py:17"
+  ],
+  [
+   "lines.c:12",
+   "dispatch.py:17"
+  ],
+  [
+   "lines.c:11",
+   "dispatch.py:20"
+  ],
+  [
+   "lines.c:12",
+   "dispatch.py:20"
+  ]
+ ],
+ "groups": [
+  {
+   "producers": [
+    "lines.c:11",
+    "lines.c:12"
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "claim": "K4",
+   "producers": [
+    "lines.c:11",
+    "lines.c:12"
+   ],
+   "column": 1,
+   "certainty": "candidate",
+   "outcome": "differ_boundable",
+   "text_contains": [
+    "prints the word 'm'",
+    "prints the word 't'"
+   ]
+  }
+ ],
+ "only_listed_findings": true,
+ "depends": []
+}

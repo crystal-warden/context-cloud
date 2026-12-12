@@ -1,0 +1,57 @@
+{
+ "case": "E9",
+ "about": "Round 2: printf called through macros. In bench.c, which parses, `bench_printf` and `LOG(...)` are expanded by clang and each use is a site. In board.c, whose header is missing, the two uses of `bench_printf`, under a condition the missing header decides, are found in the text through the file's own `#define bench_printf printf` and is unknown with clang's error. Labelled by hand before the fix.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 0,
+ "sites": [
+  {
+   "claim": "K1",
+   "file": "bench.c",
+   "line": 10,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "bench"
+  },
+  {
+   "claim": "K1",
+   "file": "bench.c",
+   "line": 11,
+   "certainty": "confirmed",
+   "fixed_arity": false
+  },
+  {
+   "claim": "K1",
+   "file": "board.c",
+   "line": 11,
+   "certainty": "unknown",
+   "reason_contains": "board_sdk_not_here.h"
+  },
+  {
+   "claim": "K1",
+   "file": "board.c",
+   "line": 13,
+   "certainty": "unknown",
+   "reason_contains": "board_sdk_not_here.h"
+  }
+ ],
+ "k1_counts": {
+  "bench.c": {
+   "emits": {
+    "confirmed": 2
+   },
+   "reads": 0
+  },
+  "board.c": {
+   "emits": {
+    "unknown": 2
+   },
+   "reads": 0
+  }
+ },
+ "links": [],
+ "findings": [],
+ "only_listed_findings": true,
+ "depends": []
+}

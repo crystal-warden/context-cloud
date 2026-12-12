@@ -1,0 +1,55 @@
+{
+ "case": "E4",
+ "about": "The counters line: frame_batch.c fprintf(stderr, \"counters %llu %llu %llu %llu\\n\", ...), read by decision_reader.parse_counters (line.split()[1:], len(parts) == 4). Same files as E1a. Labelled by hand before any extractor existed. It reads E1a's files, so E1a's labels also count as labelled when the gate looks for an unexpected confirmed row.",
+ "repo": "../E1a/repo",
+ "ast": "../E1a/ast",
+ "exit": 3,
+ "sites": [
+  {
+   "claim": "K1",
+   "file": "device/frame_batch.c",
+   "line": 44,
+   "certainty": "confirmed",
+   "arity": 5,
+   "fixed_arity": true,
+   "leading": "counters",
+   "conversions": 4
+  },
+  {
+   "claim": "K2",
+   "file": "reader/decision_reader.py",
+   "line": 70,
+   "certainty": "candidate",
+   "arity": 5,
+   "conversion": "int",
+   "reason_contains": "len(parts) == 4"
+  }
+ ],
+ "links": [
+  {
+   "claim": "K3",
+   "a": "device/frame_batch.c:44",
+   "b": "reader/decision_reader.py:70",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "invocation"
+   ]
+  }
+ ],
+ "groups": [
+  {
+   "producers": [
+    "device/frame_batch.c:44"
+   ],
+   "text_contains": [
+    "one producer"
+   ]
+  }
+ ],
+ "findings": [],
+ "only_listed_findings": false,
+ "labels_also": "../E1a"
+}

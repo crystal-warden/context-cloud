@@ -1,0 +1,236 @@
+{
+ "case": "E12",
+ "about": "Round 3: readers that select lines before splitting by a regex on the line's start (re.match with a literal, a module level re.compile, an alternation, re.search with ^ and no space, kept as a prefix) or by the first word's membership in a set (in, and not in with return). Each is linked only to the lines it lets through. Written for this fixture and labelled by hand before the fix.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 0,
+ "sites": [
+  {
+   "claim": "K1",
+   "file": "lines.c",
+   "line": 11,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "m"
+  },
+  {
+   "claim": "K1",
+   "file": "lines.c",
+   "line": 12,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "t"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 15,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 24,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 30,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m|q"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 36,
+   "certainty": "candidate",
+   "arity": 1,
+   "arity_kind": "at_least",
+   "leading": "m|q"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 37,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m|q"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 43,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m|q"
+  },
+  {
+   "claim": "K2",
+   "file": "selectors.py",
+   "line": 52,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "t*"
+  }
+ ],
+ "k1_counts": {
+  "lines.c": {
+   "emits": {
+    "confirmed": 2
+   },
+   "reads": 0
+  }
+ },
+ "links": [
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:15",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:24",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:30",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:36",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:37",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "selectors.py:43",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:12",
+   "b": "selectors.py:52",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  }
+ ],
+ "no_links": [
+  [
+   "lines.c:12",
+   "selectors.py:15"
+  ],
+  [
+   "lines.c:12",
+   "selectors.py:24"
+  ],
+  [
+   "lines.c:12",
+   "selectors.py:30"
+  ],
+  [
+   "lines.c:12",
+   "selectors.py:36"
+  ],
+  [
+   "lines.c:12",
+   "selectors.py:37"
+  ],
+  [
+   "lines.c:12",
+   "selectors.py:43"
+  ],
+  [
+   "lines.c:11",
+   "selectors.py:52"
+  ]
+ ],
+ "groups": [
+  {
+   "producers": [
+    "lines.c:11"
+   ],
+   "text_contains": [
+    "one producer"
+   ]
+  },
+  {
+   "producers": [
+    "lines.c:12"
+   ],
+   "text_contains": [
+    "one producer"
+   ]
+  }
+ ],
+ "findings": [],
+ "only_listed_findings": true,
+ "depends": []
+}

@@ -1,0 +1,23 @@
+{
+ "case": "E11",
+ "about": "Round 3: the wording of a column that is a format's leading literal word. Two 3 column lines, led by `m` and by `t`, both read by one reader of every 3 part line, are one format, and they differ in column 1; the finding names each producer's word (`prints the word 'm'`), never `None`. The round 2 held-out run worded such a column `prints None, an expression`. Labelled by hand before the fix.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 3,
+ "sites": [
+  {"claim": "K1", "file": "lines.c", "line": 11, "certainty": "confirmed", "arity": 3, "fixed_arity": true, "leading": "m"},
+  {"claim": "K1", "file": "lines.c", "line": 12, "certainty": "confirmed", "arity": 3, "fixed_arity": true, "leading": "t"},
+  {"claim": "K2", "file": "any.py", "line": 10, "certainty": "confirmed", "arity": 3, "leading": null}
+ ],
+ "k1_counts": {"lines.c": {"emits": {"confirmed": 2}, "reads": 0}},
+ "links": [
+  {"claim": "K3", "a": "lines.c:11", "b": "any.py:10", "origin": "inferred", "certainty": "candidate", "signs": ["arity", "conversions", "source", "invocation"]},
+  {"claim": "K3", "a": "lines.c:12", "b": "any.py:10", "origin": "inferred", "certainty": "candidate", "signs": ["arity", "conversions", "source", "invocation"]}
+ ],
+ "findings": [
+  {"claim": "K4", "producers": ["lines.c:11", "lines.c:12"], "column": 1, "certainty": "candidate", "outcome": "differ_boundable",
+   "text_contains": ["candidate disagreement on column 1 (word)", "lines.c:11 prints the word 'm'", "lines.c:12 prints the word 't'"]}
+ ],
+ "only_listed_findings": true,
+ "depends": []
+}

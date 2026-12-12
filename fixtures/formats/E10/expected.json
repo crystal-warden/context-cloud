@@ -1,0 +1,238 @@
+{
+ "case": "E10",
+ "about": "Round 3: readers that keep only one word's lines by a negated guard: `if not line.startswith(\"m \"): continue`, `if not parts or parts[0] != \"m\": continue` after the split, `if line[:2] != \"m \": continue`, and the same shape ending in return or break; one that keeps only `t` lines; one that skips `t` lines and requires no word. Each is linked only to the lines its guard lets through. Modeled on the round 2 held-out failure as the coordinator described it; written for this fixture and labelled by hand before the fix.",
+ "repo": "repo",
+ "ast": "ast",
+ "exit": 0,
+ "sites": [
+  {
+   "claim": "K1",
+   "file": "lines.c",
+   "line": 11,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "m"
+  },
+  {
+   "claim": "K1",
+   "file": "lines.c",
+   "line": 12,
+   "certainty": "confirmed",
+   "arity": 3,
+   "fixed_arity": true,
+   "leading": "t"
+  },
+  {
+   "claim": "K2",
+   "file": "readers.py",
+   "line": 13,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m"
+  },
+  {
+   "claim": "K2",
+   "file": "readers.py",
+   "line": 19,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m"
+  },
+  {
+   "claim": "K2",
+   "file": "readers.py",
+   "line": 30,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m"
+  },
+  {
+   "claim": "K2",
+   "file": "readers.py",
+   "line": 37,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m"
+  },
+  {
+   "claim": "K2",
+   "file": "readers.py",
+   "line": 45,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "m"
+  },
+  {
+   "claim": "K2",
+   "file": "readers.py",
+   "line": 53,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": "t"
+  },
+  {
+   "claim": "K2",
+   "file": "readers.py",
+   "line": 61,
+   "certainty": "confirmed",
+   "arity": 3,
+   "leading": null,
+   "excluded_leading": [
+    "t"
+   ]
+  }
+ ],
+ "k1_counts": {
+  "lines.c": {
+   "emits": {
+    "confirmed": 2
+   },
+   "reads": 0
+  }
+ },
+ "links": [
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "readers.py:13",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "readers.py:19",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "readers.py:30",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "readers.py:37",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "readers.py:45",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:11",
+   "b": "readers.py:61",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  },
+  {
+   "claim": "K3",
+   "a": "lines.c:12",
+   "b": "readers.py:53",
+   "origin": "inferred",
+   "certainty": "candidate",
+   "signs": [
+    "arity",
+    "conversions",
+    "source",
+    "invocation"
+   ]
+  }
+ ],
+ "no_links": [
+  [
+   "lines.c:12",
+   "readers.py:13"
+  ],
+  [
+   "lines.c:12",
+   "readers.py:19"
+  ],
+  [
+   "lines.c:12",
+   "readers.py:30"
+  ],
+  [
+   "lines.c:12",
+   "readers.py:37"
+  ],
+  [
+   "lines.c:12",
+   "readers.py:45"
+  ],
+  [
+   "lines.c:12",
+   "readers.py:61"
+  ],
+  [
+   "lines.c:11",
+   "readers.py:53"
+  ]
+ ],
+ "groups": [
+  {
+   "producers": [
+    "lines.c:11"
+   ],
+   "text_contains": [
+    "one producer"
+   ]
+  },
+  {
+   "producers": [
+    "lines.c:12"
+   ],
+   "text_contains": [
+    "one producer"
+   ]
+  }
+ ],
+ "findings": [],
+ "only_listed_findings": true,
+ "depends": []
+}
