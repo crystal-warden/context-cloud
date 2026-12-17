@@ -69,6 +69,8 @@ import sys
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from contextcloud import sourcetext
+from contextcloud import projectnames
 from contextcloud import walkrules
 
 PROTOCOL_NAMES = ("keys", "items", "get", "mro", "send", "throw", "close", "write", "flush")
@@ -186,7 +188,7 @@ class Sources:
     def tree(self, file: str) -> Optional[ast.AST]:
         if file not in self._trees:
             try:
-                self._trees[file] = ast.parse(Path(self.repo, file).read_text(encoding="utf-8")) if self.repo else None
+                self._trees[file] = ast.parse(sourcetext.text(Path(self.repo, file))) if self.repo else None
             except (OSError, SyntaxError, ValueError, RecursionError):
                 self._trees[file] = None
         return self._trees[file]
@@ -491,6 +493,10 @@ def dynamic_code(db, sources: Sources,
     found = startup_files(sources.repo)
     if found:                       # code the interpreter runs at startup, before any project code
         return ("unsupported_construct", f"{found[0]}:0:0", "startup file")
+    modules = {m: (f, f.endswith("__init__.py")) for m, f in db.execute(
+        "SELECT module, file FROM files WHERE tier = 'saved'")}
+    project = projectnames.ProjectNames(modules, sources.tree, is_project_module)
+    module_of = {f: m for m, (f, _) in modules.items()}
     shadowed = _shadowing(db)
     if shadowed:                    # a project module an import of the standard library or listed code may load
         return ("unsupported_construct", f"{shadowed[0]}:0:0", f"module shadows {shadowed[1]}")
@@ -506,7 +512,8 @@ def dynamic_code(db, sources: Sources,
             return ("unsupported_construct", f"{file}:{getattr(node, 'lineno', 0)}:{getattr(node, 'col_offset', 0)}",
                     type(node).__name__)
         here = resolved.get(file, {})
-        found = walkrules.reflection(tree, lambda name: here.get((name.lineno, name.col_offset)), is_project_module)
+        found = walkrules.reflection(tree, lambda name: here.get((name.lineno, name.col_offset)), is_project_module,
+                                     project, module_of.get(file))
         if found is not None:
             node, what = found
             return ("dynamic_code", f"{file}:{getattr(node, 'lineno', 0)}:{getattr(node, 'col_offset', 0)}", what)

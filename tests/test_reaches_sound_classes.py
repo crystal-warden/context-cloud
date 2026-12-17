@@ -438,7 +438,18 @@ def test_a_call_that_looks_a_name_up_may_run_any_function_of_that_name(tmp_path,
     """A call of an attribute, or of a name another module binds, runs whatever the object or the module holds under
     the name, and the object may be of another class than the code names, or the module replaced (`sys.modules`)."""
     answer = ask(tmp_path, monkeypatch, capsys, LOOKUPS[name])
-    assert answer["reason"] == "name_lookup", answer
+    # A value a function returns as another class than the one declared is read by the call graph now, so the call on it is
+    # unknown as `overridable` before the reach looks the name up (store.through_returned_classes).
+    # A call of a method of a class whose instances change class (`__class__` assigned) is unknown as `overridable` for the
+    # same reason (store.through_reclassed).
+    declared_then_returned = name in ("fwd2_return_annotation", "rev_cast_wrong_type", "fwd2_var_annotation",
+                                      "rev_var_annotation", "fwd2_class_assign", "rev_class_assign")
+    # a value a function makes with `cast`, `__new__` or a metaclass is not shown to be a call of a class, so the call on it is
+    # unknown as `receiver` (store.through_unproved_receiver) before the reach looks the name up
+    now_unproved = name in ("rev_metaclass_call", "rev_new_returns_other", "fwd2_cast", "fwd2_metaclass_call",
+                            "fwd2_new_returns_other", "rev_abc_register", "rev_cast")
+    allowed = ("name_lookup", "overridable") if declared_then_returned else ("name_lookup", "receiver") if now_unproved else ("name_lookup",)
+    assert answer["reason"] in allowed, answer
 
 
 @pytest.mark.parametrize("name", sorted(PURE_CALLBACKS))

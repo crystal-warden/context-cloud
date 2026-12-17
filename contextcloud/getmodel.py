@@ -45,7 +45,8 @@ import sqlite3
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-from contextcloud import pyparse, unwrap
+from contextcloud import sourcetext
+from contextcloud import pyparse, settingsinherit, unwrap
 
 NOTE = "get_model:"
 ACCEPTED = frozenset(("oscar.core.loading.get_model", "django.apps.apps.get_model", "django.apps.registry.apps.get_model"))
@@ -224,11 +225,15 @@ def _module_env(outside: unwrap.Outside, module: str, depth: int = 0) -> dict:
         env["INSTALLED_APPS"] = TAINT
         return env
     funcs: dict = {}
-    for stmt in found[0].body:
+    merging = {merge.index for merge in settingsinherit.merges_in(found[0].body) if merge.is_run_time}
+    for index, stmt in enumerate(found[0].body):
         try:
             _statement(stmt, env, funcs, outside, module, depth)
         except _NoEval:
             _unread(stmt, env)
+        if index in merging:
+            env.clear()                 # code that binds names at run time (settingsinherit.py) may rebind any name bound before it
+            env["INSTALLED_APPS"] = TAINT
     return env
 
 
@@ -243,8 +248,11 @@ def _unread(stmt, env: dict) -> None:
     for node in ast.walk(stmt):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
             names.add(node.id)
-    if "INSTALLED_APPS" in names or "INSTALLED_APPS" in _mentions(stmt) or any(
-            isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in ast.walk(stmt)):
+    if any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in ast.walk(stmt)):
+        env.clear()                 # a star import this reader does not follow may rebind any name bound before it
+        env["INSTALLED_APPS"] = TAINT
+        return
+    if "INSTALLED_APPS" in names or "INSTALLED_APPS" in _mentions(stmt):
         env["INSTALLED_APPS"] = TAINT
     for name in names:
         if name != "INSTALLED_APPS":
@@ -292,6 +300,7 @@ def _statement(stmt, env: dict, funcs: dict, outside: unwrap.Outside, module: st
         for alias in stmt.names:
             if alias.name == "*":
                 if source is None or outside.tree(source) is None:
+                    env.clear()         # a module that is not found may rebind any name bound before it
                     env["INSTALLED_APPS"] = TAINT
                     continue
                 inner = _module_env(outside, source, depth + 1)
@@ -366,8 +375,10 @@ def _config(outside: unwrap.Outside, module: str, node: ast.ClassDef) -> Tuple[s
     return name, label
 
 
-def app_of_entry(outside: unwrap.Outside, entry: str) -> Tuple[str, str]:
-    """(name, label) of an INSTALLED_APPS entry; _NoEval when it cannot be read."""
+def config_of_entry(outside: unwrap.Outside, entry: str) -> Optional[Tuple[str, ast.ClassDef]]:
+    """(module, class) of the AppConfig an INSTALLED_APPS entry selects: the entry itself when it names the class, else the
+    one config class its `apps` module marks `default = True`, or the only one it defines. None when the entry is an app
+    module with no config class; _NoEval when the choice cannot be read."""
     if outside.exists(entry):
         apps_module = f"{entry}.apps"
         found = outside.tree(apps_module)
@@ -383,15 +394,23 @@ def app_of_entry(outside: unwrap.Outside, entry: str) -> Tuple[str, str]:
                     configs.append((stmt, default))
             wanted = [c for c, d in configs if d is True] or [c for c, d in configs if d is None]
             if len(wanted) == 1 and not any(d is True for _c, d in configs if _c is not wanted[0]):
-                return _config(outside, apps_module, wanted[0])
+                return apps_module, wanted[0]
             if len(wanted) > 1:
                 raise _NoEval
-        return entry, entry.rsplit(".", 1)[-1]
+        return None
     module, _, cls = entry.rpartition(".")
     found = outside.class_def(entry) if module else None
     if found is None or not _is_app_config(outside, found[0], found[2]):
         raise _NoEval
-    return _config(outside, found[0], found[2])
+    return found[0], found[2]
+
+
+def app_of_entry(outside: unwrap.Outside, entry: str) -> Tuple[str, str]:
+    """(name, label) of an INSTALLED_APPS entry; _NoEval when it cannot be read."""
+    config = config_of_entry(outside, entry)
+    if config is None:
+        return entry, entry.rsplit(".", 1)[-1]
+    return _config(outside, *config)
 
 
 # -- the registry --------------------------------------------------------------------------------------------------------
@@ -536,7 +555,7 @@ def apply(db: sqlite3.Connection, tier: str) -> Dict[str, int]:
     sources: Dict[str, Optional[str]] = {}
     for file in by_file:
         try:
-            text = Path(root, file).read_text(errors="replace")
+            text = sourcetext.text(Path(root, file), "replace")
         except OSError:
             text = None
         sources[file] = text if text and "get_model" in text else None

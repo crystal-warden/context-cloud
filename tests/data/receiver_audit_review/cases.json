@@ -1,0 +1,290 @@
+{
+ "a10b_module_attr": {
+  "call": "self.get_object().label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass BaseView:\n    def get_object(self):\n        return Alpha()\n\n    def render(self):\n        return self.get_object().label()\n\n\nclass Child(BaseView):\n    def get_object(self):\n        return AlphaChild()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n",
+   "patch.py": "import main\nfrom models import Beta\n\n\ndef rebind():\n    main.AlphaChild = Beta\n"
+  }
+ },
+ "a10c_globals": {
+  "call": "self.get_object().label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass BaseView:\n    def get_object(self):\n        return Alpha()\n\n    def render(self):\n        return self.get_object().label()\n\n\nclass Child(BaseView):\n    def get_object(self):\n        return AlphaChild()\n\n\ndef rebind():\n    globals()['AlphaChild'] = Beta\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "a16_dict_getter": {
+  "call": "self.get_object().label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass BaseView:\n    def get_object(self):\n        return Alpha()\n\n    def render(self):\n        return self.get_object().label()\n\n\nclass Child(BaseView):\n    def __init__(self):\n        vars(self)['get_object'] = lambda: Beta()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "a16b_dict_getter_out": {
+  "call": "self.get_object().label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass BaseView:\n    def get_object(self):\n        return Alpha()\n\n    def render(self):\n        return self.get_object().label()\n\n\ndef patch(v):\n    v.__dict__['get_object'] = lambda: Beta()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "a1_super_diamond": {
+  "call": "self.get_object().label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Base:\n    def get_object(self):\n        return Alpha()\n\n\nclass Mid(Base):\n    def get_object(self):\n        return super().get_object()\n\n    def render(self):\n        return self.get_object().label()\n\n\nclass Mixin(Base):\n    def get_object(self):\n        return Beta()\n\n\nclass Leaf(Mid, Mixin):\n    pass\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "a20_match_alias": {
+  "call": "obj.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass BaseView:\n    def __init__(self, kind):\n        self.kind = kind\n\n    def get_object(self):\n        return Alpha()\n\n    def render(self):\n        obj = self.get_object()\n        match self.kind:\n            case Beta() as obj:\n                pass\n        return obj.label()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "a20b_match_alias_attr": {
+  "call": "pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self, kind):\n        self.kind = kind\n        self.pet = Alpha()\n\n    def run(self):\n        pet = self.pet\n        match self.kind:\n            case Beta() as pet:\n                pass\n        return pet.label()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "a2_new": {
+  "call": "self.get_object().label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass BaseView:\n    def get_object(self):\n        return Alpha()\n\n    def render(self):\n        return self.get_object().label()\n\n\nclass Gamma(Alpha):\n    def __new__(cls):\n        return Beta()\n\n\nclass Child(BaseView):\n    def get_object(self):\n        return Gamma()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "a3_match": {
+  "call": "self.get_object().label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass BaseView:\n    def get_object(self):\n        return Alpha()\n\n    def render(self):\n        return self.get_object().label()\n\n\nclass Child(BaseView):\n    def __init__(self, kind):\n        self.kind = kind\n\n    def get_object(self):\n        match self.kind:\n            case type() as Alpha:\n                return Alpha()\n        return None\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b11_annotation": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Other:\n    pet = None\n\n\ndef swap(h: Other):\n    h.pet = Beta()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b18_getattribute_dict": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\ndef swap(h):\n    object.__getattribute__(h, '__dict__')['pet'] = Beta()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b1_getattr_builtins": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nimport builtins\n\n\ndef swap(h):\n    getattr(builtins, 'setattr')(h, 'pet', Beta())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b22_getattr_dict": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\ndef swap(h):\n    getattr(h, '__dict__')['pet'] = Beta()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b26_unbound_other": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Other:\n    def poke(self):\n        self.pet = Beta()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b26b_unbound_other_dict": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Other:\n    def poke(self):\n        self.__dict__['pet'] = Beta()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b27_mixin_of_sub": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Mixin:\n    def setup(self):\n        self.pet = Beta()\n\n\nclass Sub(Mixin, Holder):\n    pass\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b28_lib_value": {
+  "call": "self.pet.get",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha\n\n\nclass Pet:\n    def get(self, k):\n        return 'pet'\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Pet()\n\n    def run(self):\n        return self.pet.get('k')\n\n\ndef swap(h):\n    h.pet = {'k': 'dict'}\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b29_exec": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\ndef swap(h):\n    exec('h.pet = Beta()')\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b31c_module_attr_rebind": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\ndef swap(h):\n    h.pet = AlphaChild()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n",
+   "patch.py": "import main\nfrom models import Beta\n\nmain.AlphaChild = Beta\n"
+  }
+ },
+ "b32_dynamic_base_write": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\ndef base():\n    return Holder\n\n\nclass Sub(base()):\n    def setup(self):\n        self.pet = Beta()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b33_class_level_new": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Gamma(Alpha):\n    def __new__(cls):\n        return Beta()\n\n\ndef swap(h):\n    h.pet = Gamma()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b4_operator_setitem": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nimport operator\n\n\ndef swap(h):\n    operator.setitem(h.__dict__, 'pet', Beta())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b5_dict_local": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\ndef swap(h):\n    d = h.__dict__\n    d['pet'] = Beta()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b6_dict_setitem": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\ndef swap(h):\n    dict.__setitem__(h.__dict__, 'pet', Beta())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b7_copy_reduce": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nimport copy\n\n\nclass Box:\n    def __reduce_ex__(self, proto):\n        return (object.__new__, (Holder,), {'pet': Beta()})\n\n\ndef make():\n    return copy.copy(Box())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "b8_class_assign": {
+  "call": "self.pet.label",
+  "django": false,
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Other:\n    def __init__(self):\n        self.pet = Beta()\n\n\ndef make():\n    o = Other()\n    o.__class__ = Holder\n    return o\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "c11_o2o_related_name": {
+  "call": "self.pet.label",
+  "django": true,
+  "file": "farm/models.py",
+  "files": {
+   "farm/__init__.py": "",
+   "farm/models.py": "from django.db import models\n\n\nclass Alpha(models.Model):\n    def label(self):\n        return 'alpha'\n\n\nclass Beta(models.Model):\n    def label(self):\n        return 'beta'\n\n\nclass Holder(models.Model):\n    pet = models.ForeignKey(Alpha, on_delete=models.CASCADE, null=True)\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Zoo(models.Model):\n    owner = models.OneToOneField(Holder, on_delete=models.CASCADE, related_name='pet')\n\n    def label(self):\n        return 'zoo'\n",
+   "settings.py": "SECRET_KEY='x'\nINSTALLED_APPS=['django.contrib.contenttypes','django.contrib.auth','farm','zoo']\nDATABASES={'default':{'ENGINE':'django.db.backends.sqlite3','NAME':':memory:'}}\nDEFAULT_AUTO_FIELD='django.db.models.BigAutoField'\n",
+   "zoo/__init__.py": "",
+   "zoo/models.py": ""
+  }
+ },
+ "c11b_o2o_related_name_write": {
+  "call": "self.pet.label",
+  "django": true,
+  "file": "farm/models.py",
+  "files": {
+   "farm/__init__.py": "",
+   "farm/models.py": "from django.db import models\n\n\nclass Alpha(models.Model):\n    def label(self):\n        return 'alpha'\n\n\nclass Beta(models.Model):\n    def label(self):\n        return 'beta'\n\n\nclass Holder(models.Model):\n    pet = models.ForeignKey(Alpha, on_delete=models.CASCADE, null=True)\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Zoo(models.Model):\n    owner = models.OneToOneField(Holder, on_delete=models.CASCADE, related_name='pet')\n\n    def label(self):\n        return 'zoo'\n\n\ndef swap(h, z):\n    h.pet = z\n",
+   "settings.py": "SECRET_KEY='x'\nINSTALLED_APPS=['django.contrib.contenttypes','django.contrib.auth','farm','zoo']\nDATABASES={'default':{'ENGINE':'django.db.backends.sqlite3','NAME':':memory:'}}\nDEFAULT_AUTO_FIELD='django.db.models.BigAutoField'\n",
+   "zoo/__init__.py": "",
+   "zoo/models.py": ""
+  }
+ },
+ "d1_mig_global_apps": {
+  "call": "self.pet.label",
+  "django": true,
+  "file": "farm/models.py",
+  "files": {
+   "farm/__init__.py": "",
+   "farm/migrations/0002_x.py": "from django.db import migrations\nfrom django.apps import apps as global_apps\n\n\ndef fwd(apps, schema):\n    h = global_apps.get_model('farm', 'Holder')()\n    h.pet = global_apps.get_model('farm', 'Beta')()\n    return h.run()\n\n\nclass Migration(migrations.Migration):\n    operations = [migrations.RunPython(fwd)]\n",
+   "farm/migrations/__init__.py": "",
+   "farm/models.py": "from django.db import models\n\n\nclass Alpha:\n    def label(self):\n        return 'alpha'\n\n\nclass Beta(models.Model):\n    def label(self):\n        return 'beta'\n\n\nclass Holder(models.Model):\n    def setup(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n",
+   "settings.py": "SECRET_KEY='x'\nINSTALLED_APPS=['django.contrib.contenttypes','django.contrib.auth','farm','zoo']\nDATABASES={'default':{'ENGINE':'django.db.backends.sqlite3','NAME':':memory:'}}\nDEFAULT_AUTO_FIELD='django.db.models.BigAutoField'\n",
+   "zoo/__init__.py": "",
+   "zoo/models.py": ""
+  }
+ },
+ "d2_mig_importlib": {
+  "call": "self.pet.label",
+  "django": true,
+  "file": "farm/models.py",
+  "files": {
+   "farm/__init__.py": "",
+   "farm/migrations/0002_x.py": "import importlib\nfrom django.db import migrations\n\n\ndef fwd(apps, schema):\n    m = importlib.import_module('farm.models')\n    h = m.Holder()\n    h.pet = m.Beta()\n    return h.run()\n\n\nclass Migration(migrations.Migration):\n    operations = [migrations.RunPython(fwd)]\n",
+   "farm/migrations/__init__.py": "",
+   "farm/models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n",
+   "settings.py": "SECRET_KEY='x'\nINSTALLED_APPS=['django.contrib.contenttypes','django.contrib.auth','farm','zoo']\nDATABASES={'default':{'ENGINE':'django.db.backends.sqlite3','NAME':':memory:'}}\nDEFAULT_AUTO_FIELD='django.db.models.BigAutoField'\n",
+   "zoo/__init__.py": "",
+   "zoo/models.py": ""
+  }
+ }
+}

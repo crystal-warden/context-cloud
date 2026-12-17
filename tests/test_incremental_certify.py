@@ -29,9 +29,15 @@ def test_each_kind_of_edit_saved_and_typed_matches_a_full_certification(tmp_path
     assert modes.get("incremental", 0) > 3 * modes.get("full", 0), modes
 
 
-@pytest.mark.parametrize("probe", ["override_mro", "star_import", "monkeypatch", "property_plugin", "deep_override"])
+@pytest.mark.parametrize("probe", ["override_mro", "star_import", "monkeypatch", "property_plugin", "deep_override", "receiver_flow", "jedi_flow", "receiver_writes", "class_making"])
 def test_edits_to_a_probe_match_a_full_certification(tmp_path, probe):
     report = differential.edit_series(DATA / probe / "repo", tmp_path, steps=11, seed=3)
+    assert report["mismatches"] == [], report["mismatches"][:2]
+
+
+def test_edits_that_change_how_a_class_is_made_match_a_full_certification(tmp_path):
+    kinds = differential.Edits.CLASS_KINDS + ("override", "base", "remove")
+    report = differential.edit_series(DATA / "class_making" / "repo", tmp_path, steps=14, seed=3, kinds=kinds)
     assert report["mismatches"] == [], report["mismatches"][:2]
 
 

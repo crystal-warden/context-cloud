@@ -143,6 +143,9 @@ class Edits:
     KINDS = ("rebind", "patch", "override", "base", "star", "all", "shadow", "decorator", "class_read", "function",
              "remove")
 
+    # the edits that change how a class is made (contextcloud/classfacts.py), which certify everything again
+    CLASS_KINDS = ("made_class", "metaclass", "model_field", "url_setting")
+
     def __init__(self, driver: Driver, rng: random.Random) -> None:
         self.driver, self.rng = driver, rng
         self.facts = _symbols(driver.store.db)
@@ -210,6 +213,20 @@ class Edits:
             method = rng.choice(facts["methods"].get(f"{module}.{cls}") or ["run"])
             return self._append(self._file(), f"\n\nfrom {module} import {cls} as _CcR{n}\n\n\ndef _cc_reader{n}(o):\n"
                                 f"    return _CcR{n}.{method}(o)\n")
+        if kind == "made_class" and facts["classes"]:
+            module, cls = rng.choice([c for c in facts["classes"] if _importable(c[0])] or facts["classes"])
+            method = rng.choice(facts["methods"].get(f"{module}.{cls}") or ["run"])
+            return self._append(self._file(), f"\n\nfrom {module} import {cls} as _CcM{n}\n\n_CcMade{n} = "
+                                f"type('_CcMade{n}', (_CcM{n},), {{{method!r}: len}})\n")
+        if kind == "metaclass":
+            return self._append(self._file(), f"\n\nclass _CcMeta{n}(type):\n    def __new__(mcs, name, bases, attrs):\n"
+                                f"        return super().__new__(mcs, name, bases, attrs)\n\n\nclass _CcHeld{n}(metaclass=_CcMeta{n}):"
+                                f"\n    def go(self):\n        return self.stop()\n\n    def stop(self):\n        return 1\n")
+        if kind == "model_field" and "shop.models" in facts["files"]:
+            return self._append("shop/models.py", f"\n\nclass _CcStamped{n}(Pet):\n    state{n} = make_field(choices=[1])\n"
+                                f"    when{n} = make_field(related_name='speak')\n")
+        if kind == "url_setting":
+            return self._append(self._file(), f"\n\nABSOLUTE_URL_OVERRIDES = {{}}\n")
         if kind == "remove":
             have = [rel for rel, chunks in self.added.items() if chunks]
             if have:

@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 from typing import Dict, List
 
+from contextcloud import sourcetext
 from contextcloud.edge_evidence import CONTESTED
 from contextcloud.layout import Layout, under
 
@@ -33,7 +34,7 @@ INDEX = DEFAULT_LAYOUT.index_file
 
 
 # Bump when what the indexer records changes, so an index made by an older version is read again in full.
-INDEX_VERSION = 10
+INDEX_VERSION = 11
 # A link a resolver finds carries its reason in `via_binding`; every other note is the index's own.
 NOTE = "COALESCE(note, CASE WHEN via = 'link' THEN via_binding END)"
 
@@ -142,7 +143,7 @@ BOUNDARY = ", outside, dist, dist_version"
 def _line_of(root: Path, file: str, line: int) -> str:
     """One line of a workspace file as written, stripped (an import statement, for a note), or empty."""
     try:
-        return (root / file).read_text(encoding="utf-8", errors="replace").splitlines()[line - 1].strip()
+        return sourcetext.text(root / file, "replace").splitlines()[line - 1].strip()
     except (OSError, IndexError):
         return ""
 

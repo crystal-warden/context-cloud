@@ -86,6 +86,7 @@ class CallSite:
     receiver_line: Optional[int] = None  # the line `x` is on, when the receiver is a plain name: it may be above `m`
     receiver_callee: Optional[str] = None  # for `C().m()` and `f(x).m()`, the plain name the receiver is called through
     receiver_at: Optional[Tuple[int, int]] = None  # (line, col) of the name that ends the receiver: `x`, `tool` in `self.tool`, `C` in `C()`
+    owner_at: Optional[Tuple[int, int]] = None     # for `a.b.m()` and `a.b.f().m()`, where the name that ends `a` is: the object `b` is read from
 
 
 @dataclass
@@ -620,7 +621,8 @@ class Parser:
         return root
 
     def analyze(self, text: str, module: str) -> FileSyntax:
-        return Walker(module).walk(self.tree(text))
+        from contextcloud.patchmodules import narrow_writes
+        return narrow_writes(Walker(module).walk(self.tree(text)), text, module)
 
 
 def _walk(node: Node) -> Iterator[Node]:
@@ -639,6 +641,9 @@ def _identifiers(node: Node) -> Iterator[Node]:
 
 
 GLOBALS_WRITERS = ("update", "setdefault", "pop", "__setitem__", "__delitem__")
+# The forms of `patch.<name>(obj, "attribute", ...)` that replace an attribute of an object (`mock.patch.object`, and pytest-mock's
+# `mocker.patch.object` and `mocker.patch.context_manager`, which is the same patch without the context manager warning).
+PATCH_OBJECT_METHODS = ("object", "context_manager")
 
 
 def _is_globals(node: Node) -> bool:
@@ -1078,10 +1083,17 @@ class Walker:
                        and receiver.children[0].type == "identifier" else None)
             ends = (receiver.children[-1] if receiver.type == "attribute" and receiver.children
                     else receiver.children[0] if through else receiver if named else None)
+            chain = receiver
+            while chain.type == "call" and chain.children and chain.children[0].type == "attribute" and chain.children[0].children:
+                chain = chain.children[0].children[0]       # `a.b.f().g()` is read through `a.b`, the receiver of `f`
+            owner = chain.children[0] if chain.type == "attribute" and chain.children else None
+            owner_ends = (owner.children[-1] if owner is not None and owner.type == "attribute" and owner.children
+                          else owner if owner is not None and owner.type == "identifier" else None)
             self.out.calls.append(CallSite(scope, last.line, last.col, func.name,
                                            receiver_col=receiver.col if named else None,
                                            receiver_line=receiver.line if named else None, receiver_callee=through,
-                                           receiver_at=(ends.line, ends.col) if ends is not None else None))
+                                           receiver_at=(ends.line, ends.col) if ends is not None else None,
+                                           owner_at=(owner_ends.line, owner_ends.col) if owner_ends is not None else None))
             self.skip_positions.add((last.line, last.col))
         else:
             self.out.calls.append(CallSite(scope, call.line, None, func.name or func.type))
@@ -1130,9 +1142,11 @@ class Walker:
             self._patch_object(positional[0], positional[1], positional[1].line, scope)
         elif last.name == "patch" and positional:
             self._patch_by_path(positional[0], scope)                       # patch("pkg.mod.f"), mock.patch(...)
-        elif (last.name == "object" and len(positional) >= 2 and receiver_last is not None
+        elif (last.name in PATCH_OBJECT_METHODS and len(positional) >= 2 and receiver_last is not None
               and receiver_last.type == "identifier" and receiver_last.name == "patch"):
             self._patch_object(positional[0], positional[1], positional[1].line, scope)
+        elif last.name == "spy" and len(positional) >= 2:
+            self._patch_object(positional[0], positional[1], positional[1].line, scope)    # mocker.spy(obj, "name") swaps it
         elif (last.name == "multiple" and positional and receiver_last is not None
               and receiver_last.type == "identifier" and receiver_last.name == "patch"):
             self._patch_multiple(positional[0], args, scope)                # patch.multiple(target, a=..., b=...)

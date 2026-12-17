@@ -863,3 +863,61 @@ def test_reaches_maps_locals_protected_names_and_refuses_unknowns(tmp_path, caps
         assert code == 2 and out == "" and "names nothing in the index" in err and bad in err
 
 
+
+
+def test_a_stub_only_call_says_which_stub_it_found_and_that_the_installed_code_was_not_checked():
+    """A synthetic unknown whose witness names a stub-only method says so in its one sentence, not the dataclass text."""
+    from contextcloud.cli import _explain
+    note = ("synthetic: raw django.db.models.query._BaseQuerySet.get; django.db.models.query._BaseQuerySet is defined "
+            "only in a stub inside Jedi's own folder (its plugin's), which no program runs")
+    said = _explain("synthetic", note, "Topic.objects.get")
+    assert said.startswith("get was found only in a type stub, as django.db.models.query._BaseQuerySet.get")
+    assert "installed code that runs could not be checked" in said and "dataclass" not in said
+    nearest = note + "; the workspace's app.models.QuerySet.get is the nearest definition"
+    assert _explain("synthetic", nearest, "Topic.objects.get").endswith(
+        "the nearest definition here is app.models.QuerySet.get.")
+
+
+def test_a_synthetic_unknown_without_a_stub_witness_keeps_the_general_sentence():
+    from contextcloud.cli import REASON_TEXT, _explain
+    assert _explain("synthetic", None, "point.replace") == REASON_TEXT["synthetic"]
+    assert "dataclass" in REASON_TEXT["synthetic"] and "type stub" in REASON_TEXT["synthetic"]
+
+
+def test_a_repository_of_several_packages_keeps_module_names_and_file_paths_whole(tmp_path, capsys):
+    """A project package, an app and a manage.py, as a Django project lays them out: two urls.py files must not both
+    print as urls.py, and the blog package's views module keeps its package name."""
+    root = tmp_path / "site"
+    for package in ("blog", "config"):
+        (root / package).mkdir(parents=True)
+        (root / package / "__init__.py").write_text("")
+        (root / package / "urls.py").write_text("def route(name):\n    return name\n")
+    (root / "blog" / "views.py").write_text("from blog.urls import route\n\n\ndef home():\n    return route('home')\n")
+    (root / "manage.py").write_text("def main():\n    return 0\n")
+    index = tmp_path / "out" / "index.sqlite"
+    assert cli.main(["index", str(root), "--index", str(index)]) == 0
+    capsys.readouterr()
+    code, out, _ = run(capsys, "calls", "blog.views.home", "--index", str(index), "--no-color")
+    assert code == 0 and out.startswith("calls  blog.views  home")
+    assert "blog/views.py:5" in out and "blog.urls" in out
+
+
+def test_one_package_beside_its_tests_still_drops_the_shared_prefix(repo, capsys):
+    _, index = repo
+    code, out, _ = run(capsys, "calls", "shop.doors.unlock", "--index", str(index), "--no-color")
+    assert code == 0 and out.startswith("calls  doors  unlock")
+
+
+def test_a_call_outside_the_repository_is_marked_short_and_explained_once(tmp_path, capsys):
+    root = tmp_path / "r"
+    (root / "shop").mkdir(parents=True)
+    (root / "shop" / "__init__.py").write_text("")
+    (root / "shop" / "dump.py").write_text("import json\n\n\ndef dump(order):\n    return json.dumps(order)\n")
+    index = tmp_path / "out" / "index.sqlite"
+    assert cli.main(["index", str(root), "--index", str(index)]) == 0
+    capsys.readouterr()
+    code, out, _ = run(capsys, "calls", "shop.dump.dump", "--index", str(index), "--no-color")
+    assert code == 0
+    row = next(line for line in out.splitlines() if "json.dumps" in line)
+    assert row.rstrip().endswith("[outside]") and "certain" in row
+    assert out.count("[outside]  the target is in an installed package or the standard library") == 1

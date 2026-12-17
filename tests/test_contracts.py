@@ -157,7 +157,8 @@ BREAKS_NO_REBINDING = {
     "setattr": ("def f(o):\n    setattr(o, 'x', 1)\n", "setattr"),
     "a global statement": ("N = 1\n\n\ndef f():\n    global N\n    N = 2\n", "a global statement"),
     "a def bound again": ("def f():\n    return 1\n\n\nf = print\n", "f is bound more than once in a module body"),
-    "an import in a class body": ("class K:\n    from os import getcwd\n", "an import in a class body"),
+    # the reflection allowlist refuses an import in a class body too, and its witness comes first
+    "an import in a class body": ("class K:\n    from os import getcwd\n", "reflection or code run from a string"),
     "a store into a module": ("import shapes\n\n\ndef f():\n    shapes.loud = print\n",
                               "a store into shapes.loud, a module or class"),
     "a store through a module's attribute": ("import os\n\n\ndef f():\n    os.path.sep = '/'\n",

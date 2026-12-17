@@ -39,7 +39,8 @@ import weakref
 from collections import Counter
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-from contextcloud import loaded
+from contextcloud import loaded, receiverflow
+from contextcloud.classfacts import ROW_KINDS, ClassFacts
 from contextcloud.overrides import CLASS_HOLDERS, Overrides
 from contextcloud.store import (CALL_ROWS, HEURISTIC, OFFERED, OVERLOAD, PROTOCOL, RESET, RULES, UNKNOWN,
                                 _ancestors, _class_write,
@@ -539,6 +540,9 @@ class LiveOverrides(Overrides):
         self.read_through = _ReadThrough(self, state.class_reads, state.short)
         self.read_by_holder = state.read_by_holder
         self._reclassed_table = state.reclassed
+        # how classes are made (classfacts.py): a change to any such row certifies everything, so they are not tracked
+        self.facts = ClassFacts(list(state.class_fact_rows))
+        self.reader, self.module_of, self.env = state.reader, state.module_of, state.envclasses
         self._caches = {}
 
     def hidden_below(self, name: str, owner: str) -> Optional[str]:
@@ -653,6 +657,7 @@ class State:
         self.db, self.tier = db, tier
         self.view = "working" if tier == "working" else "saved"
         self.ready = False
+        self.stored = False                 # made by `read_stored`: the answers on the edges are the last certification's
         self.pending: Set[str] = set()      # files another certification changed (the saved tier's, for the working view)
         self.runs = {"full": 0, "incremental": 0, "files": 0, "judged": 0}
         self.last: dict = {}
@@ -675,6 +680,7 @@ class State:
         self.imports, self.stars, self.declared = TDict("ni"), {}, TDict("ndl", sym=False)
         self.return_flows, self.value_flows = TDict("rf"), TDict("vf")
         self.passes, self.returned = TSet("pas"), TDict("ret")
+        self.return_shapes = TDict("rsh")
         self.class_reads, self.read_by_holder = TDict("rba", sym=False), TDict("rbh", sym=False)
         self.loaded_sites = TDict("ls", sym=False)
         self.loaded_of: Dict[str, list] = {}
@@ -687,6 +693,7 @@ class State:
         self.short = TDict("sh", sym=False)
         self.patched, self.patched_any, self.instance_writes = TDict("pa"), {}, TDict("iw")
         self.class_write_set: dict = {}
+        self.class_fact_rows: dict = {}
         self.aliases, self.decorators = TDict("oal"), TDict("odc")
         self.base_rows: dict = {}
         self.bases, self.hidden, self.opaque = TDict("ob", sym=False), TSet("oh"), TSet("oo")
@@ -711,10 +718,12 @@ class State:
             "declared": Agg(self.declared, _declared),
             "return_flows": Agg(self.return_flows, _ordered), "value_flows": Agg(self.value_flows, _ordered),
             "passes": Agg(self.passes, _present), "returned": Agg(self.returned, _ordered),
+            "return_shapes": Agg(self.return_shapes, _ordered),
             "class_reads": Agg(self.class_reads, _ordered), "read_by_holder": Agg(self.read_by_holder, _first),
             "patched": Agg(self.patched, _sorted_sites), "patched_any": Agg(self.patched_any, _sorted_sites),
             "instance_writes": Agg(self.instance_writes, _union),
             "class_writes": Agg(self.class_write_set, _present),
+            "class_fact_rows": Agg(self.class_fact_rows, _present),
             "aliases": Agg(self.aliases, _union), "decorators": Agg(self.decorators, _ordered),
             "base_rows": Agg(self.base_rows, _union),
             "hidden": Agg(self.hidden, _present), "opaque": Agg(self.opaque, _present),
@@ -723,7 +732,7 @@ class State:
         self.tags = {"class": "cls", "method": "met", "parameter": "prm", "first_parameter": "fp", "static": "st",
                      "cached": "cac", "decorated": "dec", "parents": "par", "imports": "ni", "stars": "ns",
                      "declared": "ndl", "return_flows": "rf", "value_flows": "vf", "passes": "pas", "returned": "ret",
-                     "class_reads": "rba", "read_by_holder": "rbh", "patched": "pa", "patched_any": "pany",
+                     "return_shapes": "rsh", "class_reads": "rba", "read_by_holder": "rbh", "patched": "pa", "patched_any": "pany",
                      "instance_writes": "iw", "aliases": "oal", "decorators": "odc", "hidden": "oh", "opaque": "oo"}
         # the calls judged, by what they read
         self.record_of: Dict[int, "Record"] = {}      # rowid -> what its judgment read
@@ -768,6 +777,18 @@ class State:
         unwrap.apply(db, self.tier)
         from contextcloud import getmodel
         getmodel.apply(db, self.tier)
+        from contextcloud import urlconf
+        urlconf.apply(db, self.tier)
+        from contextcloud import runtimeentries
+        runtimeentries.apply(db, self.tier)
+        from contextcloud import djangoregistered
+        djangoregistered.apply(db, self.tier)
+        from contextcloud import abstractrelations, adminsite, viewrequest
+        adminsite.apply(db, self.tier)
+        viewrequest.apply(db, self.tier)
+        abstractrelations.apply(db, self.tier)
+        from contextcloud import attributewrites
+        attributewrites.apply(db, self.tier)
         return changes
 
     def _certify(self, db: sqlite3.Connection, full: bool) -> dict:
@@ -816,25 +837,8 @@ class State:
             now = time.perf_counter()
             timings[name] = round((now - clock[0]) * 1000, 1)
             clock[0] = now
-        self._empty()
-        self.ready = False
-        self._globals(db)
-        for symbol in self.interface_protocols:
-            set.add(self.protocols, symbol)
         noticed = self._snapshot(db) if self.tier == "saved" else None
-        picks = {file: sig[0] for file, sig in signatures.items()}
-        facts = self._read(db, picks, everything=True)
-        lap("read")
-        changed: Dict[str, set] = {}
-        self._take_files(db, facts, picks, changed, full=True)
-        self._derive(changed)
-        lap("tables")
-        self._make_live()
-        self._dependent_parts(set(facts), changed)
-        lap("dependent_parts")
-        self._class_tables(changed)
-        self._summaries(changed)
-        lap("class_tables")
+        picks, facts = self._build_tables(db, signatures, lap)
         rows = db.execute(CALL_ROWS + " WHERE tier = ? AND kind = 'calls' AND raw_resolution = 'semantic'",
                           (self.tier,)).fetchall()
         self.rules.callee_flows = self._callee_flows(facts.values())
@@ -856,6 +860,43 @@ class State:
         self.runs["full"] += 1
         self.last = {"mode": "full", "why": why, "files": len(picks), "judged": len(rows), "ms": timings}
         return self._totals()
+
+    def _build_tables(self, db: sqlite3.Connection, signatures: dict, lap: Callable) -> Tuple[dict, Dict[str, Facts]]:
+        """Every table the rules and the witnesses read, made from the index's rows and nothing written back. The full
+        certification judges and writes after it, and `read_stored` stops here."""
+        self._empty()
+        self.ready = False
+        self._globals(db)
+        for symbol in self.interface_protocols:
+            set.add(self.protocols, symbol)
+        picks = {file: sig[0] for file, sig in signatures.items()}
+        facts = self._read(db, picks, everything=True)
+        lap("read")
+        changed: Dict[str, set] = {}
+        self._take_files(db, facts, picks, changed, full=True)
+        self._derive(changed)
+        lap("tables")
+        self._make_live()
+        self._dependent_parts(set(facts), changed)
+        lap("dependent_parts")
+        self._class_tables(changed)
+        self._summaries(changed)
+        lap("class_tables")
+        return picks, facts
+
+    def read_stored(self, db: sqlite3.Connection) -> None:
+        """Make the tables the rules read for a connection that may not write, and judge and write nothing: the edges'
+        answers are those the last certification stored (`holds_stored` says whether they are still current). A witness
+        for one call reads only these tables, so the certification of every other call is skipped."""
+        paused = gc.isenabled()
+        gc.disable()
+        try:
+            self._build_tables(db, self._signatures(db), lambda name: None)
+        finally:
+            if paused:
+                gc.enable()
+        self.ready = True
+        self.stored = True
 
     def _snapshot(self, db: sqlite3.Connection) -> dict:
         return {row[0]: row[1:] for row in db.execute(
@@ -1031,6 +1072,8 @@ class State:
             raise _Global("a star import changed")
         if changed.get("cached") and not full:
             raise _Global("a property changed")
+        if changed.get("class_fact_rows") and not full:
+            raise _Global("how a class is made changed (type(), a metaclass, a model field)")
         # loaded: the holders whose value may be code loaded by name, a fixed point over every file's flows, read once
         # the properties are known (a property's access is its return)
         cached = set(self.cached)
@@ -1171,12 +1214,16 @@ class State:
         values: dict = {}
         passes: dict = {}
         returned: dict = {}
+        shapes: dict = {}
         reads: dict = {}
         by_holder: dict = {}
         aliases: list = []
         bases: list = []
+        made: dict = {}
         for order, line, col, hk, holder, sk, source in fx.flows:
-            if hk == "import":
+            if hk in ROW_KINDS:
+                made[(hk, file, line, col, sk, source)] = 1
+            elif hk == "import":
                 scope, _, name = holder.rpartition(".")
                 imports.setdefault((scope, name), set()).add(source if source != "?" else f"?{file}:{line}")
             elif hk == "star":
@@ -1192,6 +1239,8 @@ class State:
                 passes[sk] = 1
             elif hk == "decorator_returns":
                 returned.setdefault(sk, []).append((order, (file, source)))
+            elif hk == "return_shape":
+                shapes.setdefault(sk, []).append((order, (file, line, source)))
             elif hk == "class_read":
                 site = f"{file}:{line}"
                 if sk in CLASS_HOLDERS:
@@ -1204,7 +1253,7 @@ class State:
             returns[holder].sort(key=lambda e: e[0])
         for holder in values:
             values[holder].sort(key=lambda e: e[0])
-        for listed in (decorated, stars, returned, reads, by_holder):
+        for listed in (decorated, stars, returned, shapes, reads, by_holder):
             for key in listed:
                 listed[key].sort(key=lambda e: e[0])
         bases.sort(key=lambda e: e[0])
@@ -1216,7 +1265,7 @@ class State:
                 "imports": {k: frozenset(v) for k, v in imports.items()}, "stars": stars,
                 "declared": {k: (frozenset(v[0]), v[1]) for k, v in declared.items()},
                 "return_flows": returns, "value_flows": values, "passes": passes, "returned": returned,
-                "class_reads": reads, "read_by_holder": by_holder,
+                "return_shapes": shapes, "class_reads": reads, "read_by_holder": by_holder, "class_fact_rows": made,
                 "_inputs": {"writes": writes, "class_writes": class_writes, "aliases": aliases,
                             "decorators": decorators_raw, "bases": bases, "jedi": jedi}}
 
@@ -1297,7 +1346,8 @@ class State:
             first_parameter=self.first_parameter, static=self.static, own_methods=self.members, names=self.names,
             module_of=self.module_of, loaded_sites=self.loaded_sites, overrides=self.overrides, returns=self.returns,
             symbol_names=self.symbol_names, return_flows=self.return_flows, value_flows=self.value_flows,
-            callee_flows={}, decorated=self.decorated, cached=self.cached, _caches={})
+            callee_flows={}, decorated=self.decorated, cached=self.cached, _caches={}, return_shapes=self.return_shapes,
+            receiver_flow=receiverflow.ReceiverFlow(self.db, self.tier))
         self.rules.overridden = LiveOverridden(self.rules)
         self.entries, self.key_nodes, self.node_refs = {}, {}, {}
         for live in (self.names, self.overrides, self.rules):
@@ -1326,7 +1376,7 @@ class State:
                 instance_writes: dict = {}
                 for binding, name, site, held in inputs["writes"]:
                     _write_into(binding, name, site, held, self.classes, self.modules, self.outside_tops, patched,
-                                patched_any, instance_writes)
+                                patched_any, instance_writes, self.names)
                 parts["patched"] = patched
                 parts["patched_any"] = patched_any
                 parts["instance_writes"] = {k: frozenset(v) for k, v in instance_writes.items()}
@@ -1633,8 +1683,8 @@ DEPENDENT = ("patched", "patched_any", "instance_writes", "class_writes", "alias
              "opaque")
 TAGS = {"class": "cls", "method": "met", "parameter": "prm", "first_parameter": "fp", "static": "st", "cached": "cac",
         "decorated": "dec", "parents": "par", "imports": "ni", "stars": "ns", "declared": "ndl",
-        "return_flows": "rf", "value_flows": "vf", "passes": "pas", "returned": "ret", "class_reads": "rba",
-        "read_by_holder": "rbh", "patched": "pa", "patched_any": "pany", "instance_writes": "iw", "aliases": "oal",
+        "return_flows": "rf", "value_flows": "vf", "passes": "pas", "returned": "ret", "return_shapes": "rsh",
+        "class_reads": "rba", "read_by_holder": "rbh", "patched": "pa", "patched_any": "pany", "instance_writes": "iw", "aliases": "oal",
         "decorators": "odc", "hidden": "oh", "opaque": "oo", "defs": "nd", "multiply_defined": "md",
         "symbol_names": "sn", "children": "chi", "protocols": "pro", "at_module": "nam", "short": "sh",
         "members": "om", "member_names": "m", "any_member": "oa", "bases": "ob", "class_children": "oc",
@@ -1645,6 +1695,74 @@ TAGS = {"class": "cls", "method": "met", "parameter": "prm", "first_parameter": 
 PLAIN_TAGS = {"rba", "rbh", "sh", "ls", "hid", "nam", "om", "oc", "chi", "ob", "par", "ns", "ndl", "rcl", "oa"}
 # the tables of `loaded`'s fixed point, made once the properties are known
 LOADED = ("by_source", "seeds")
+
+
+# -- the answers a certification stored ------------------------------------------------------------------------------
+STAMP_PREFIX = "certified:"      # meta key per tier, written by `store.certify`, read by `holds_stored`
+_code_digest: Optional[str] = None
+
+
+def _code_fingerprint() -> str:
+    """One digest over this package's own source, so an answer certified by other code is never taken as current. Made
+    once per process."""
+    global _code_digest
+    if _code_digest is None:
+        import hashlib
+        from pathlib import Path
+        digest = hashlib.sha256()
+        root = Path(__file__).resolve().parent
+        for path in sorted(root.rglob("*.py")):
+            digest.update(str(path.relative_to(root)).encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+        _code_digest = digest.hexdigest()
+    return _code_digest
+
+
+def stamp_of(db: sqlite3.Connection, tier: str) -> str:
+    """What the certification of `tier` read, as one digest: the code that certifies, every file of the view with the
+    row of `files` it is read through, and what `_env_fingerprint` holds. The stamp stored beside the answers equals this
+    one exactly while nothing a certification reads has moved since it ran."""
+    import hashlib
+    view = "working" if tier == "working" else "saved"
+    found: Dict[str, tuple] = {}
+    for row in db.execute("SELECT file, tier, revision, sha256, module, error_nodes, resolver_errors FROM files"):
+        if row[1] == view or (row[1] == "saved" and row[0] not in found):
+            found[row[0]] = row[1:]
+    modules, *environment = _env_fingerprint(db, view)       # a frozenset prints in an order that changes per process
+    reading = repr((_code_fingerprint(), sorted(found.items()), sorted(modules), environment))
+    return hashlib.sha256(reading.encode("utf-8")).hexdigest()
+
+
+def record_stamp(db: sqlite3.Connection, tier: str) -> None:
+    """Keep, in the index, what the certification that just finished read (the saved tier's only, the one a witness is
+    asked about). Written when it changed, so a certification that moved nothing writes nothing."""
+    if tier != "saved":
+        return
+    now = stamp_of(db, tier)
+    row = db.execute("SELECT value FROM meta WHERE key = ?", (STAMP_PREFIX + tier,)).fetchone()
+    if row is None or row[0] != now:
+        with db:
+            db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (STAMP_PREFIX + tier, now))
+
+
+def holds_stored(db: sqlite3.Connection, tier: str) -> bool:
+    """True when the answers on the saved tier's edges are those a certification by this code would give now, because the
+    certification that wrote them read exactly what the index holds today. An index with no stamp (made before stamps),
+    or one whose files, environment or certifying code moved, is not, and its answers must be certified again."""
+    if tier != "saved":
+        return False
+    row = db.execute("SELECT value FROM meta WHERE key = ?", (STAMP_PREFIX + tier,)).fetchone()
+    return row is not None and row[0] == stamp_of(db, tier)
+
+
+def read_stored(db: sqlite3.Connection, tier: str) -> bool:
+    """Keep, for this connection, the tables a witness reads, made without certifying or writing, when the stored answers
+    are current (`holds_stored`). False, and nothing kept, when they are not."""
+    if not holds_stored(db, tier):
+        return False
+    state = State(db, tier)
+    state.read_stored(db)
+    _states[(id(db), tier)] = state
+    return True
 
 
 class _Global(Exception):

@@ -22,8 +22,10 @@ from typing import Callable, Dict, Iterable, List, Optional
 import jedi
 import parso
 
-from contextcloud import astsyntax, entrypoints, external, interface, links, loaded, workspace
+from contextcloud import astsyntax, classfacts, entrypoints, external, incremental, interface, links, loaded, receiverflow, workspace
+from contextcloud import sourcetext
 from contextcloud.edge_evidence import EvidencePass, configured
+from contextcloud.relatedmanagers import STUB_ANSWERS
 from contextcloud.semantic import Resolution, Resolver, forget_parses_between_resolutions
 from contextcloud.store import Store, certify, changed_by_certification, home_module
 from contextcloud import valueflow
@@ -202,7 +204,11 @@ def _class_reads(tree, module: str) -> List[Dict]:
     (`unittest.TestCase`, at its last name, where the `inherits` edge is), a subscripted one with `[]` (`Generic[T]`),
     and `?` for any other expression (`make_base()`, `namedtuple(...)`), which may make the class a subclass of any
     class. Certification reads the names as the repository binds them where Jedi did not follow a base, or where the name
-    is bound more than once."""
+    is bound more than once.
+
+    And each function (and each name a lambda is assigned to), a row `return_shape` per value it returns or yields that is
+    not a constant (the function, the value as `call:Name` or `?`, or `none` when there is no such value) at its line, for the rule that asks whether Jedi followed every
+    value a call's receiver can come from."""
     if tree is None:
         return []
     opaque: List[Dict] = []
@@ -239,8 +245,19 @@ def _class_reads(tree, module: str) -> List[Dict]:
                             text = "?"
                         opaque.append({"kind": "flows", "line": node.lineno, "col": node.col_offset, "subject": None,
                                        "binding": "decorator_returns", "name": qual, "target": text})
+                    # the values it returns, when more than one is not a constant, for the rule that asks whether Jedi
+                    # followed all of them (receiverflow.return_alternatives, store._Rules.through_unproved_receiver)
+                    for line, text in receiverflow.return_alternatives(child):
+                        opaque.append({"kind": "flows", "line": line, "col": 0, "subject": None,
+                                       "binding": "return_shape", "name": qual, "target": text})
                 scopes(child, qual)
             else:
+                if (isinstance(child, ast.Assign) and isinstance(child.value, ast.Lambda) and len(child.targets) == 1
+                        and isinstance(child.targets[0], ast.Name)):
+                    # `pick = lambda c: A() if c else make()`: the lambda's values, as a function's `return_shape`
+                    for line, text in receiverflow.lambda_alternatives(child.value):
+                        opaque.append({"kind": "flows", "line": line, "col": 0, "subject": None,
+                                       "binding": "return_shape", "name": f"{scope}.{child.targets[0].id}", "target": text})
                 scopes(child, scope)
 
     scopes(tree, module)
@@ -287,8 +304,9 @@ def _class_reads(tree, module: str) -> List[Dict]:
             key = (read, node.attr)
             if key not in first or (node.lineno, node.col_offset) < first[key]:
                 first[key] = (node.lineno, node.col_offset)
-    return opaque + [{"kind": "flows", "line": line, "col": col, "subject": None, "binding": "class_read", "name": name,
-                      "target": attribute} for (name, attribute), (line, col) in sorted(first.items())]
+    return opaque + classfacts.rows(tree, module) + [
+        {"kind": "flows", "line": line, "col": col, "subject": None, "binding": "class_read", "name": name,
+         "target": attribute} for (name, attribute), (line, col) in sorted(first.items())]
 
 
 def _attribute_at(tree, line: int, col: int):
@@ -428,7 +446,11 @@ class Indexer:
         return workspace.python_files(self.root, max_bytes=self.max_file_bytes)[0]
 
     def _read(self, file: str) -> Optional[str]:
-        """A file's text, or None when the map does not read it (gone, a link, outside the root, over the size cap)."""
+        """A file's text, or None when the map does not read it (gone, a link, outside the root, over the size cap). A
+        file the command overlays reads as the proposed text (sourcetext.py), which its caller has already confined."""
+        proposed = sourcetext.held(self.root / file)
+        if proposed is not None:
+            return proposed
         try:
             return workspace.read(self.root, file, self.max_file_bytes)
         except (workspace.Refused, OSError):
@@ -471,7 +493,8 @@ class Indexer:
         known = self._placed.get(module_path)
         if known is None:
             path = Path(module_path).resolve()
-            known = path.is_relative_to(self.root) and not any(path.is_relative_to(Path(d).resolve()) for d in self.sys_path)
+            known = (path.is_relative_to(self.root) and not any(path.is_relative_to(Path(d).resolve()) for d in self.sys_path)
+                     and not external.in_package_folder(str(path), str(self.root)))     # a venv inside the project is not its code
             self._placed[module_path] = known
         return known
 
@@ -563,6 +586,13 @@ class Indexer:
                 at_end = resolver.receiver_types(*call.receiver_at)
                 if at_end:
                     record["receiver_class"] = at_end
+            if call.col is not None and call.owner_at is not None and ".objects." not in call.callee_text and (
+                    resolution.resolution == "unknown" or (resolution.target or "").startswith(STUB_ANSWERS)):
+                # `topic.entry_set.order_by()`: Jedi has no type for `entry_set`, or types it as a class only its plugin's
+                # stub has. The class of `topic` is what says whether `entry_set` is a related manager (`unwrap`).
+                held = resolver.receiver_types(*call.owner_at)
+                if held:
+                    record["owner_class"] = held
             if record.get("outside") == "package" and call.col is not None:
                 # The declared type of the receiver decides the next hop: `Optional[Response]` holds one of two classes,
                 # and what `anything()` returns, declared as Any, holds no declared class at all.
@@ -863,6 +893,12 @@ class Indexer:
         generation = (os.getpid(), sync, _last_full[0])
         _forget_cached_parses(() if _last_full[0] == sync else self._own_folders())
         changed, deleted = sorted(set(changed)), sorted(set(deleted))
+        # A template file under a folder the template pass searched is not code to index. Its change moves what that pass reads, and
+        # the certification at the end of this sync runs the pass again, so it only has to be kept out of the files below.
+        from contextcloud import djangoregistered
+        templates = [file for file in changed + deleted if djangoregistered.is_template_file(self.store.db, file)]
+        changed = [file for file in changed if file not in templates]
+        deleted = [file for file in deleted if file not in templates]
         # A path the map does not read (a link, outside the root, over the size cap) is not in the index, whatever was
         # there before: it counts as deleted.
         texts = {file: self._read(file) for file in changed}
@@ -975,7 +1011,7 @@ class Indexer:
             lap("value_flow")
         return {"revision": revision, "changed": changed, "deleted": deleted, "reindexed_dependents": dependents,
                 "evidence_pending": pending,
-                "refused": refused, "resolver_errors": dict(sorted(failed.items())), "reresolved_buffers": buffers, "buffers_as_saved": copied, "certified": certified,
+                "refused": refused, "templates": sorted(set(templates)), "resolver_errors": dict(sorted(failed.items())), "reresolved_buffers": buffers, "buffers_as_saved": copied, "certified": certified,
                 "environment": {"changed": moved["changed"], "plugins_changed": moved["plugins_changed"]},
                 "interface": surface, "value_flow": value_flow, "timings_ms": timings}
 
@@ -1080,7 +1116,6 @@ class Indexer:
         """Make what incremental certification keeps for both tiers (incremental.warm), so the first save and the first
         buffer resolution after a start do not certify the whole repository. The live path does it while the editor is
         idle."""
-        from contextcloud import incremental
         started = time.monotonic()
         done = incremental.warm(self.store.db)
         self.store.db.commit()
@@ -1092,7 +1127,8 @@ class Indexer:
         leaves that certification standing."""
         db = self.store.db
         return (db.execute("SELECT * FROM environment ORDER BY dist").fetchall(),
-                db.execute("SELECT key, value FROM meta ORDER BY key").fetchall(),
+                db.execute("SELECT key, value FROM meta WHERE key NOT LIKE ? ORDER BY key",   # the stamp is a certification's output
+                           (incremental.STAMP_PREFIX + "%",)).fetchall(),
                 db.execute("SELECT * FROM interface_keys ORDER BY unit").fetchall())
 
     def _certified_files(self, tiers: tuple) -> Dict[str, Optional[set]]:

@@ -26,6 +26,7 @@ scip-python is batch, saved tier only: `record_scip` imports `scip.scip_edges` r
 """
 from __future__ import annotations
 
+from contextcloud import sourcetext
 import hashlib
 import json
 import os
@@ -246,7 +247,7 @@ def record_scip(db: sqlite3.Connection, root: Path, scip_edges: Iterable[Dict], 
         file = e["file"]
         if file not in texts:
             try:
-                texts[file] = (root / file).read_text(encoding="utf-8")
+                texts[file] = sourcetext.text(root / file)
             except (OSError, UnicodeDecodeError):
                 texts[file] = None
             lines_of[file] = (texts[file] or "").splitlines()
@@ -536,6 +537,9 @@ def why_certain(edge: Dict, db: Optional[sqlite3.Connection] = None) -> List[str
         reasons.append(f"overridable: no; the receiver is a parameter ({edge.get('via_binding')}) and no class it may be "
                        f"in the repository (through self or cls, the caller's class and the classes below it) binds "
                        f"{target.rsplit('.', 1)[-1]} before {target}")
+    reasons.append("receiver: no; nothing in the file's text shows the receiver may be a name a loop binds again, a changed "
+                   "or reordered container position, an element picked at run time, or an object a __new__ or a "
+                   "metaclass builds")
     reasons.append("loaded: no; the callee does not come from code loaded by name at run time")
     reasons.append(f"protocol: no; {owner} is not a Protocol")
     reasons.append(f"interface: no; {owner} is not an abstract interface class of typing, collections.abc or io, whose "

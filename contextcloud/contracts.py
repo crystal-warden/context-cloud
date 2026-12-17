@@ -44,6 +44,7 @@ each in path order. A reader that uses a statement checks on every call that the
 """
 from __future__ import annotations
 
+from contextcloud import sourcetext
 import ast
 import hashlib
 import json
@@ -163,7 +164,7 @@ def _unread(sources, files: Dict[str, str], wanted: Iterable[str], repo: Optiona
     """The first file of `wanted` that is not on the disk as the version the index holds, or cannot be parsed."""
     for file in sorted(wanted):
         try:
-            data = Path(repo or "", file).read_bytes() if repo else None
+            data = sourcetext.data(Path(repo or "", file)) if repo else None
         except OSError:
             data = None
         if data is None or hashlib.sha256(data).hexdigest() != files[file]:

@@ -175,6 +175,17 @@ def _under(path: str, folder: str) -> bool:
     return path == folder or path.startswith(folder.rstrip("/") + "/")
 
 
+PACKAGE_FOLDER_NAMES = ("site-packages", "dist-packages")
+
+
+def in_package_folder(path: str, root: str) -> bool:
+    """Whether `path`, which is under `root`, sits inside a folder named for installed packages. A virtual environment
+    that lives in the project (`.venv/lib/python3.12/site-packages`, the default of uv and `python -m venv`) is under the
+    root but is not the workspace's code, while a `src/` from an editable install is."""
+    relative = Path(path).relative_to(root).parts if _under(path, root) and path != root else ()
+    return any(part in PACKAGE_FOLDER_NAMES for part in relative)
+
+
 def jedi_typeshed() -> Optional[Path]:
     """The typeshed Jedi ships (stdlib and third-party stubs), found without importing Jedi."""
     for entry in sys.path:
@@ -206,8 +217,10 @@ class Environment:
         # workspace module of the same name never replaces (store.certify, `shadowed`)
         self.preloaded = sorted(set(preloaded) if preloaded is not None else _own_preloaded())
         self.root = str(Path(root).resolve()) if root else None
+        # A site dir under the workspace root is workspace code (an editable install's `src/`) unless it is a virtual
+        # environment's package folder; the root itself and any folder holding it are never site dirs.
         self.site_dirs = [d for d in dict.fromkeys(str(Path(d).resolve()) for d in site_dirs if d and os.path.isdir(d))
-                          if not (self.root and (_under(d, self.root) or _under(self.root, d)))]
+                          if not (self.root and (_under(self.root, d) or (_under(d, self.root) and not in_package_folder(d, self.root))))]
         self.stdlib_dirs = [str(Path(d).resolve()) for d in stdlib_dirs if d and os.path.isdir(d)]
         self.python_version = python_version
         typeshed = jedi_typeshed()
@@ -244,7 +257,7 @@ class Environment:
         top = (target or "").split(".", 1)[0]
         if module_path:
             path = str(Path(module_path).resolve())
-            if self.root and _under(path, self.root):
+            if self.root and _under(path, self.root) and not in_package_folder(path, self.root):
                 return None
             # typeshed first: Jedi's own folder sits inside a site-packages, and its stubs are not Jedi's code
             if self.typeshed and _under(path, self.typeshed):

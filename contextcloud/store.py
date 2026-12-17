@@ -25,6 +25,8 @@ from contextcloud.model_audit import MODEL_SCHEMA
 from contextcloud.overrides import UNSURE
 from contextcloud.events import EVENTS_SCHEMA, EventLog
 from contextcloud.valueflow import VALUE_SCHEMA
+from contextcloud import managerhooks, receiverflow
+from contextcloud.patchmodules import VIA_MARK, split_binding
 from contextcloud.syntax import ANY_ATTRIBUTE
 
 SCHEMA = """
@@ -98,7 +100,10 @@ CREATE TABLE IF NOT EXISTS edges (
   receiver_from  TEXT,
   -- for `x.m()` into code outside the workspace: every class Jedi infers for the receiver (the one `m` was looked up on),
   -- which `overridable` reads to see that no class of the environment that overrides `m` can be below it
-  receiver_class TEXT
+  receiver_class TEXT,
+  -- for `a.b.m()` Jedi gave no answer for (or gave a stub-only class): every class Jedi infers for `a`, which `unwrap` reads
+  -- to see whether `b` is a related manager of that model
+  owner_class TEXT
 );
 -- Where values flow from (contextcloud/loaded.py), for the `loaded` certification rule: a holder (a function's `return`,
 -- an assigned `value`, a container's `items` or `return_items`, a call's `callee` at the call's position) and one source
@@ -205,10 +210,19 @@ CREATE VIEW IF NOT EXISTS working_edges AS
 
 
 EDGE_COLUMNS_ADDED = ("outside", "dist", "dist_version", "dist_hash", "receiver_types", "receiver_from",
-                      "receiver_class")
+                      "receiver_class", "owner_class")
+
+
+COPY_ATTEMPTS = 4          # how often a copy of an index that a writer keeps committing to is tried before it is refused
+
+
+class IndexChanging(Exception):
+    """The index was rewritten while a reader copied it, every time it tried."""
 
 
 class Store:
+    signature_at_open = None      # set by `read_only` on a direct connection, which is the only store that can be torn
+
     def __init__(self, path: Path) -> None:
         self.path = path
         # The index holds the code's text and structure: only its owner reads it.
@@ -217,6 +231,146 @@ class Store:
         os.chmod(str(path), 0o600)
         # A server may call from worker threads; callers serialize access (the MCP server holds a lock).
         self.db = sqlite3.connect(str(path), check_same_thread=False)
+        self._prepare()
+
+    @staticmethod
+    def signature(path: Path) -> tuple:
+        """What identifies the index's contents at this moment without opening it: the size and modified time of the file
+        and of its -wal, and the change counter in the file's header (bytes 24 to 28), which SQLite raises at every commit
+        in a rollback journal index. A reader that finds it the same before and after its reads knows no writer committed
+        between them. Each part is None when the file is not there or cannot be read."""
+        parts = []
+        for suffix in ("", "-wal"):
+            try:
+                status = Path(str(path) + suffix).stat()
+                parts.append((status.st_size, status.st_mtime_ns))
+            except OSError:
+                parts.append(None)
+        try:
+            with open(path, "rb") as handle:
+                handle.seek(24)
+                parts.append(handle.read(4))
+        except OSError:
+            parts.append(None)
+        return tuple(parts)
+
+    @staticmethod
+    def _consistently(path: Path, copy):
+        """The result of `copy()`, which reads the index, made only when the index's signature is the same before and
+        after, tried a few times, since a writer may commit while the copy is read. Raises IndexChanging when it never
+        holds still, so a torn copy is never answered from."""
+        for _ in range(COPY_ATTEMPTS):
+            before = Store.signature(path)
+            try:
+                made = copy()
+            except sqlite3.DatabaseError:
+                if Store.signature(path) == before:
+                    raise                   # the index is damaged, not being written
+                continue                    # a torn read of an index a writer changed: look again
+            if Store.signature(path) == before:
+                return made, before
+        raise IndexChanging(f"the index at {path} was being rewritten while it was read: try again")
+
+    @staticmethod
+    def _memory_copy(path: Path) -> sqlite3.Connection:
+        """The index at `path` copied into memory, read without writing a byte: no file is created or changed, the -wal
+        and -shm included. An index whose write ahead log holds frames is read from a private copy of both files, since
+        a connection to the index itself would update its -shm. Any other is opened `immutable`, which needs no -shm.
+        The copy is checked against the index's signature, so it is whole or not made."""
+        def copy() -> sqlite3.Connection:
+            wal = Path(str(path) + "-wal")
+            memory = sqlite3.connect(":memory:", check_same_thread=False)
+            try:
+                if wal.exists() and wal.stat().st_size > 0:
+                    import shutil
+                    import tempfile
+                    with tempfile.TemporaryDirectory(prefix="contextcloud-overlay-") as work:
+                        shutil.copyfile(path, Path(work) / "index.sqlite")
+                        shutil.copyfile(wal, Path(work) / "index.sqlite-wal")
+                        source = sqlite3.connect(f"file:{Path(work) / 'index.sqlite'}", uri=True)
+                        try:
+                            source.backup(memory)
+                        finally:
+                            source.close()
+                else:
+                    source = sqlite3.connect(f"file:{path}?immutable=1", uri=True)
+                    try:
+                        source.backup(memory)
+                    finally:
+                        source.close()
+            except sqlite3.DatabaseError:
+                memory.close()
+                raise
+            return memory
+        return Store._consistently(path, copy)[0]
+
+    @classmethod
+    def overlay_copy(cls, path: Path) -> "Store":
+        """A store held in memory, copied from the index at `path` and never written back. For a caller that changes the
+        copy and asks about it without touching the index (`contextcloud reaches --overlay`)."""
+        self = cls.__new__(cls)
+        self.path, self.db = path, cls._memory_copy(path)
+        self._prepare()
+        return self
+
+    @classmethod
+    def read_only(cls, path: Path, copy: bool = False) -> "Store":
+        """A store for a command that only reads. The index is never written: not its bytes, not its mtime, and no -wal
+        or -shm is created beside it, so it may be on a read only mount, owned by another user, or keyed by its file
+        identity. An index the code can read as it is gets one `immutable` connection to the file itself, with no copy.
+        An index made by an older version, whose missing tables or columns `_prepare` would have to add, is read from a
+        copy in memory that gets them instead. An index with a write ahead log holding frames is always read from a copy,
+        and so is any when `copy` is true. The store refuses a write, so a reading command that tried one fails loudly
+        instead of changing the index.
+
+        An `immutable` connection takes no lock, so a writer may commit while it reads. The store keeps the index's
+        `signature` from before its first read, and `unchanged()` says whether it is still the same, which is how a caller
+        learns that what it read may be torn (see `cli._guarded`). A store held in memory is whole, so it is always
+        unchanged."""
+        wal = Path(str(path) + "-wal")
+        self = cls.__new__(cls)
+        if not copy and not (wal.exists() and wal.stat().st_size > 0):
+            before = cls.signature(path)
+            direct = sqlite3.connect(f"file:{path}?immutable=1", uri=True, check_same_thread=False)
+            self.path, self.db = path, direct
+            try:
+                self._prepare()       # every statement of it that would write fails on an immutable file
+                self.signature_at_open = before
+                return self
+            except sqlite3.DatabaseError as error:
+                direct.close()
+                self.signature_at_open = None
+                if "readonly" not in str(error) and cls.signature(path) == before:
+                    raise                   # not a missing table, and no writer moved the file: the index is damaged
+        self.path, self.db = path, cls._memory_copy(path)
+        self._prepare()
+        return self
+
+    def unchanged(self) -> bool:
+        """False when the index file this store reads directly has changed since it was opened, so what was read from
+        it may be torn. A store held in memory has no file behind it and is always unchanged."""
+        return self.signature_at_open is None or self.signature(self.path) == self.signature_at_open
+
+    @classmethod
+    def private_copy(cls, path: Path, directory: Path) -> tuple:
+        """A store on a file of its own in `directory`, copied from the index at `path` (and its -wal, when it holds
+        frames) and made current, for a long running reader that needs the index as a file and may write what it
+        certifies. The index is read and never written, and the copy is whole or not made (IndexChanging). Returns the
+        store and the signature of the index it was copied from. The copy is the caller's to delete with the directory."""
+        import shutil
+        copy = directory / "index.sqlite"
+
+        def make() -> None:
+            shutil.copyfile(path, copy)
+            wal = Path(str(path) + "-wal")
+            if wal.exists() and wal.stat().st_size > 0:
+                shutil.copyfile(wal, Path(str(copy) + "-wal"))
+            elif Path(str(copy) + "-wal").exists():
+                Path(str(copy) + "-wal").unlink()
+        _, signature = cls._consistently(path, make)
+        return cls(copy), signature
+
+    def _prepare(self) -> None:
         self.db.executescript(SCHEMA)
         self.db.executescript(EVENTS_SCHEMA)
         # other engines' answers per call site (edge_evidence.py); an index made before it gets the table here
@@ -227,6 +381,9 @@ class Store:
         self.db.executescript(FORMATS_SCHEMA)
         # value flow (valueflow.py): the functions a call through a value can run, written after each saved sync
         self.db.executescript(VALUE_SCHEMA)
+        # Django's own entries into application code (urlconf.py): routes, includes and INSTALLED_APPS strings
+        from contextcloud import urlconf
+        self.db.executescript(urlconf.SCHEMA)
         # the spine's relations (spine.py): value flow's facts and results as rows; an older index's blobs move once
         from contextcloud import spine
         spine.ensure(self.db)
@@ -281,11 +438,12 @@ class Store:
             self.db.executemany(
                 "INSERT INTO edges VALUES (:file, :tier, :revision, :kind, :line, :col, :subject, :name, :binding,"
                 " :target, :target_module, :resolution, :candidates, :target, :resolution, :target_module, NULL, :via,"
-                " :via_binding, :outside, :dist, :dist_version, :dist_hash, :receiver_types, :receiver_from, :receiver_class)",
+                " :via_binding, :outside, :dist, :dist_version, :dist_hash, :receiver_types, :receiver_from, :receiver_class, :owner_class)",
                 [{"via": None, "via_binding": None, "outside": None, "dist": None, "dist_version": None, "dist_hash": None,
                   "receiver_from": None,
                   **edge, "receiver_types": json.dumps(edge["receiver_types"]) if edge.get("receiver_types") else None,
                   "receiver_class": json.dumps(edge["receiver_class"]) if edge.get("receiver_class") else None,
+                  "owner_class": json.dumps(edge["owner_class"]) if edge.get("owner_class") else None,
                   "file": file, "tier": tier, "revision": revision,
                   "candidates": json.dumps(edge.get("candidates", []))} for edge in edges])
 
@@ -422,8 +580,11 @@ def certify(db: sqlite3.Connection, tier: str) -> dict:
     from contextcloud import incremental
     if os.environ.get(FULL_ENV) == "full":
         incremental.mark_full(db, tier)
-        return certify_full(db, tier)
-    return incremental.certify(db, tier)
+        counts = certify_full(db, tier)
+    else:
+        counts = incremental.certify(db, tier)
+    incremental.record_stamp(db, tier)      # what `witness` checks to read these answers instead of certifying again
+    return counts
 
 
 def changed_by_certification(db: sqlite3.Connection, tiers: Iterable[str]) -> Dict[str, Optional[Set[str]]]:
@@ -459,7 +620,8 @@ def certify_full(db: sqlite3.Connection, tier: str) -> dict:
       `Class.m = other`, or by name: `monkeypatch.setattr(module, "f", other)`,
       `monkeypatch.setattr("pkg.mod.f", other)`, `monkeypatch.delattr(module, "f")`,
       `monkeypatch.delattr("pkg.mod.f")`, `mock.patch("pkg.mod.f")`, `mock.patch.object(Class, "m")`,
-      `mock.patch.multiple(target, a=..., b=...)`, `setattr(module, "f", other)`,
+      `mock.patch.multiple(target, a=..., b=...)`, pytest-mock's `mocker.spy(Class, "m")` and
+      `mocker.patch.context_manager(Class, "m")`, `setattr(module, "f", other)`,
       `delattr(module, "f")`, `globals()["f"] = other`, a write through a dotted name `pkg.mod.Class.m = other`; the syntax
       layer records each as an attribute write), so which
       function runs depends on whether that code ran. An attribute name that is not a string literal
@@ -497,7 +659,12 @@ def certify_full(db: sqlite3.Connection, tier: str) -> dict:
       whatever its callers pass; Jedi answers from the default or the annotation, and a caller can pass another.
     - **descriptor**: Jedi resolved the call to the descriptor machinery of `classmethod`,
       `staticmethod` or `property` (`builtins.classmethod.__get__`), the wrapper rather than the
-      function it wraps.
+      function it wraps. Also a call that reaches a method of a model field class (Django's, or a class of the
+      workspace or an installed package below one) on a receiver the program does not show to be a field: an
+      instance's field attribute is the field's value, and Jedi types it so only for a model whose metaclass is named
+      `ModelBase` (a metaclass of its own that subclasses it, as `rules` has, types every field as the field object).
+      The receiver is shown to be a field when it is `self` or `super()` in a method of a field class, an object made
+      from a field class, or the class named directly.
     - **loaded**: the callee is reached through a value that may be code loaded by name when the program runs
       (`importlib.import_module`, `__import__`, `importlib.util.module_from_spec`, an entry point's `.load()`,
       `pkgutil.resolve_name`, `sys.modules`, `getattr` on such a value, a registry filled from one), however many hops
@@ -549,6 +716,8 @@ def certify_full(db: sqlite3.Connection, tier: str) -> dict:
         outside_tops = {"builtins"} | stdlib_modules(db)
         for (tops,) in db.execute("SELECT tops FROM environment"):
             outside_tops |= set(json.loads(tops))
+        flow_view = "working_flows" if view == "working" else "(SELECT * FROM flows WHERE tier = 'saved')"
+        names = _Names(db, sym_view, edge_view, flow_view, modules, classes, overloads)
         patched: dict = {}
         patched_any: dict = {}       # a module or class any of whose attributes a computed name may assign
         instance_writes: dict = {}   # (class, attribute) -> the sites assigning it through an instance of the class
@@ -556,7 +725,7 @@ def certify_full(db: sqlite3.Connection, tier: str) -> dict:
                 f"SELECT binding, name, file, line, CASE WHEN resolution = 'semantic' THEN target END FROM {edge_view}"
                 " WHERE kind = 'writes_attribute' AND binding IS NOT NULL"):
             _write_into(binding, name, f"{wfile}:{wline}", held, classes, modules, outside_tops, patched, patched_any,
-                        instance_writes)
+                        instance_writes, names)
         parents = {}
         protocols = set()
         for child, parent in db.execute(
@@ -601,19 +770,18 @@ def certify_full(db: sqlite3.Connection, tier: str) -> dict:
 
         # loaded: the holders whose value may be code chosen by name at run time, and the calls whose callee reads one.
         from contextcloud import loaded
-        flow_view = "working_flows" if view == "working" else "(SELECT * FROM flows WHERE tier = 'saved')"
         cached = {row[0] for row in db.execute(
             f"SELECT subject FROM {edge_view} WHERE kind = 'decorated_by' AND target IN (?, ?)", loaded.PROPERTY_DECORATORS)}
         marked = loaded.tainted(db.execute(f"SELECT holder_kind, holder, source_kind, source FROM {flow_view}"
                                            f" WHERE holder_kind NOT IN ('import', 'star', 'exports')"), cached)
-        names = _Names(db, sym_view, edge_view, flow_view, modules, classes, overloads)
         module_of = dict(db.execute(f"SELECT file, module FROM files WHERE tier = 'saved'"))
         module_of.update(db.execute(f"SELECT file, module FROM files WHERE tier = ?", (view,)))
         callee_rows = db.execute(
             f"SELECT file, line, col, source_kind, source FROM {flow_view} WHERE holder_kind = 'callee'").fetchall()
         loaded_sites = loaded.loaded_callees(callee_rows, marked, cached)
+        envclasses = environment_classes(db, modules)
         overrides = _overrides(db, view, edge_view, classes, methods, own_methods, patched_any, names, module_of, modules,
-                               first_parameter)
+                               first_parameter, envclasses)
 
         returns = dict(db.execute("SELECT symbol, returns FROM interface WHERE returns IS NOT NULL"))
         symbol_names = {row[0] for row in db.execute(f"SELECT DISTINCT symbol FROM {sym_view}")}
@@ -624,6 +792,10 @@ def certify_full(db: sqlite3.Connection, tier: str) -> dict:
                 " WHERE holder_kind IN ('return', 'value') AND holder IS NOT NULL"):
             (return_flows if holder_kind == "return" else value_flows).setdefault(holder, []).append(
                 (source_kind, source, ffile, fline))
+        return_shapes: dict = {}
+        for function, ffile, fline, shape in db.execute(
+                f"SELECT source_kind, file, line, source FROM {flow_view} WHERE holder_kind = 'return_shape'"):
+            return_shapes.setdefault(function, []).append((ffile, fline, shape))
         callee_flows: dict = {}
         for ffile, fline, fcol, source_kind, source in callee_rows:
             callee_flows.setdefault((ffile, fline, fcol), []).append((source_kind, source))
@@ -638,14 +810,15 @@ def certify_full(db: sqlite3.Connection, tier: str) -> dict:
             if _decorates(deco):
                 decorated.setdefault(subject, []).append((deco, dfile, dline, (dfile, dline, dcol) in call_sites))
 
-        rules = _Rules(envclasses=environment_classes(db, modules),
+        rules = _Rules(envclasses=envclasses,
                        multiply_defined=multiply_defined, modules=modules, classes=classes, patched=patched,
                        patched_any=patched_any, instance_writes=instance_writes, parents=parents, children=children,
                        protocols=protocols, methods=methods, parameters=parameters, first_parameter=first_parameter,
                        static=static, overridden=overridden, own_methods=own_methods, names=names, module_of=module_of,
                        loaded_sites=loaded_sites, overrides=overrides, returns=returns, symbol_names=symbol_names,
                        return_flows=return_flows, value_flows=value_flows, callee_flows=callee_flows,
-                       decorated=decorated, cached=cached)
+                       decorated=decorated, cached=cached, return_shapes=return_shapes,
+                       receiver_flow=receiverflow.ReceiverFlow(db, tier))
         changes = dict.fromkeys(RULES, 0)
         heuristic: list = []     # (candidates, note, rowid) of the calls made heuristic
         unknown: list = []       # (note, rowid) of the calls made unknown
@@ -672,6 +845,18 @@ def certify_full(db: sqlite3.Connection, tier: str) -> dict:
     unwrap.apply(db, tier)
     from contextcloud import getmodel
     getmodel.apply(db, tier)
+    from contextcloud import urlconf
+    urlconf.apply(db, tier)
+    from contextcloud import runtimeentries
+    runtimeentries.apply(db, tier)
+    from contextcloud import djangoregistered
+    djangoregistered.apply(db, tier)
+    from contextcloud import abstractrelations, adminsite, viewrequest
+    adminsite.apply(db, tier)
+    viewrequest.apply(db, tier)
+    abstractrelations.apply(db, tier)
+    from contextcloud import attributewrites
+    attributewrites.apply(db, tier)
     return changes
 
 
@@ -686,12 +871,13 @@ UNKNOWN = "UPDATE edges SET target = NULL, target_module = NULL, resolution = 'u
 CALL_ROWS = ("SELECT rowid, raw_target, via, via_binding, receiver_types, receiver_from, file, line, col, name, subject, outside,"
              " receiver_class, binding FROM edges")
 RULES = ("rebound", "patched", "unbound", "returned", "overridable", "parameter", "descriptor", "loaded", "protocol",
-         "interface", "compiled", "synthetic", "declared", "shadowed", "stale")
+         "interface", "receiver", "compiled", "synthetic", "declared", "shadowed", "stale")
 # interface: the modules whose classes describe what an object offers, as a Protocol does, and whose methods Jedi names
 # from typeshed's declarations when the receiver is a builtin or an open file (`typing.MutableMapping.update` for a dict's
 # `update`, `typing.IO.write` for what `open()` returns), while the concrete class's own method runs.
 _FIRST_ATTRIBUTE = re.compile(r"([A-Za-z_]\w*)\.([A-Za-z_]\w*)")
 _PLAIN_RECEIVER = re.compile(r"[A-Za-z_]\w*\.[A-Za-z_]\w*")
+_IMPORTED_HEAD = re.compile(r"([A-Za-z_]\w*)(?:\.([A-Za-z_]\w*))?(?=\(|$)")
 _CALLED = re.compile(r"[A-Za-z_][\w.]*\(")
 
 
@@ -729,22 +915,74 @@ def _interface(target: Optional[str]) -> Optional[str]:
         return owner
     return None
 DESCRIPTORS = ("builtins.classmethod.", "builtins.staticmethod.", "builtins.property.")
+# The modules of Django's model field classes. A call Jedi answers with a method of one of them (or of a class below one), on a
+# receiver the program does not show to be a field, may be the method of the value Django gives an instance for that field.
+FIELD_MODULES = ("django.db.models.fields.", "django.contrib.contenttypes.fields.", "django.contrib.postgres.fields.")
+
+
+def _django_field(cls: str) -> bool:
+    """A class of one of Django's field modules (not the module itself or a function in it)."""
+    return cls.startswith(FIELD_MODULES) and cls.rsplit(".", 1)[-1][:1].isupper()
+
+
 # Classes defined only in a stub inside Jedi's folder, whatever the edge's placement says: `unwrap` rewrites the placement
 # of a call it makes certain, and a certification of that call again must not take Jedi's stub for a definition.
 STUB_ONLY_CLASSES = ("django.db.models.query._BaseQuerySet",)
 
 
-def _write_into(binding, name, site, held, classes, modules, outside_tops, patched, patched_any, instance_writes) -> None:
+ANY_MODULE = "*"      # the holder key of a patch written through a module the program does not identify: any module may be it
+SITE_VIA = "~via~"    # a site of that key the text narrows to one module, kept while a symbol the narrowing reads may change
+
+
+def _alias_module(names, modules, binding) -> Optional[str]:
+    """The module or package a patch path goes through when it names an import of a module: `shop.checkout.gateway` is
+    `shop.gateway` when `shop.checkout` binds `gateway` by one import alone (`from shop import gateway`, `import requests`
+    as `requests`). A patch of `shop.checkout.gateway.charge` changes the attribute of the one module object every importer
+    shares, so it reaches `gateway.charge` in every module, not only in `shop.checkout`."""
+    scope, _, alias = binding.rpartition(".")
+    if scope not in modules:
+        return None
+    found = names.identities(scope, alias)
+    if len(found) != 1:
+        return None
+    kind, seed = next(iter(found))[:2]
+    return seed if kind in ("module", "import") and not seed.startswith("?") else None
+
+
+def _write_into(binding, name, site, held, classes, modules, outside_tops, patched, patched_any, instance_writes,
+                names=None) -> None:
     """One attribute write, into the tables `patched` reads: through an instance of a repository class (`self.handler =
-    charge`), or from outside a module or class (`module.f = other`, a computed name: any attribute)."""
+    charge`), or from outside a module or class (`module.f = other`, a computed name: any attribute). A write through a
+    name the module imported from a module is also a write into that module (`_alias_module`), and a write through a
+    module object the program does not identify (`patch.object(importlib.import_module(name), "f")`, Jedi's
+    `types.ModuleType`) may be into any module, so it is kept under `ANY_MODULE` for the calls that read `f` from a module."""
     if held in classes and binding not in modules and binding not in classes and name != ANY_ATTRIBUTE:
         instance_writes.setdefault((held, name), set()).add(site)
+    vias: Optional[List[str]] = None
+    if VIA_MARK in binding:
+        # A patch whose module the text names (patchmodules.py). A name that is none of the program's modules or an
+        # outside package's is no narrowing, so the write stays one into any module.
+        binding, vias = split_binding(binding)
+        if not (binding in modules or binding in classes or _owner(binding) in modules
+                or binding.split(".", 1)[0] in outside_tops and binding.split(".", 1)[0] not in modules):
+            patched.setdefault(f"{ANY_MODULE}.{name}", []).append(site)
+            return
+        if vias:
+            patched.setdefault(f"{ANY_MODULE}.{name}", []).append(f"{site}{SITE_VIA}{','.join(vias)}")
+    elif held == "types.ModuleType" and binding not in modules and binding not in classes and name != ANY_ATTRIBUTE:
+        patched.setdefault(f"{ANY_MODULE}.{name}", []).append(site)
     if binding in modules or binding in classes or _owner(binding) in modules or (
             binding.split(".", 1)[0] in outside_tops and binding.split(".", 1)[0] not in modules):
         if name == ANY_ATTRIBUTE:
             patched_any.setdefault(binding, []).append(site)
         else:
             patched.setdefault(f"{binding}.{name}", []).append(site)
+        alias = _alias_module(names, modules, binding) if names is not None and binding not in modules else None
+        if alias:
+            if name == ANY_ATTRIBUTE:
+                patched_any.setdefault(alias, []).append(site)
+            else:
+                patched.setdefault(f"{alias}.{name}", []).append(site)
 
 
 def _decorates(deco: Optional[str]) -> bool:
@@ -826,7 +1064,9 @@ class _Rules:
             escaped = overrides.through_escaped(function, target)
         if target in overridden:
             return "overridable", "; overridden by " + ", ".join(sorted(overridden[target]))
-        why = overrides.through_any(target)
+        # a class whose bases are not all known, or one made by `type()`, may be below the target's class as the object is
+        owner, _, short = target.rpartition(".")
+        why = overrides.through_any(target) or (overrides._hidden_reason(short, owner) if owner else None)
         if why:
             return "overridable", f"; reached through {name} in {function}, and {why}"
         return ("overridable", f"; called through {name} in {function}, and {escaped}") if escaped else None
@@ -855,6 +1095,421 @@ class _Rules:
         if ran == UNSURE:
             return "overridable", f"; the object is a {held}, and which {short} it runs cannot be read from the repository"
         return "overridable", f"; the object is a {held}, which runs {ran}.{short}"
+
+    def through_contradicted(self, target, callee, caller, cfile, cline):
+        """receiver, for a call whose receiver the text builds as a class that does not run the target, where a declaration
+        names another class for it (`pet: Cat = Dog()`, `cast(Cat, Dog())`). The call graph trusts a declared type, but one
+        the program contradicts in the same statement is not what runs. Unknown when the built class is a class of the
+        repository whose method resolution order does not hold the target's class."""
+        owner = target.rpartition(".")[0]
+        if owner not in self.classes or not callee or "." not in callee:
+            return None
+        for name in self.receiver_flow.constructions(cfile, cline, callee.rsplit(".", 1)[-1]):
+            read = self.names.read(self.module_of.get(cfile), caller, name)
+            identities = self.names.identities(_owner(read), name) if read else set()
+            if len(identities) != 1 or next(iter(identities))[0] != "def":
+                continue
+            built = next(iter(identities))[1]
+            if built in self.classes and owner not in (self.overrides.mro(built) or ()):
+                return f"; the text builds a {built} where a declaration names another class, and {built} does not run {target}"
+        return None
+
+    def through_constructed(self, via, via_binding, caller, cfile, target):
+        """receiver, for a call on the object `Maker(...)` builds (`Maker().speak()`) when a class in Maker's order binds
+        `__new__`, or a metaclass of the repository binds `__call__`: either may return an object of another class than
+        Maker, while Jedi types the call as an instance of Maker. Unknown only when another class of the repository binds
+        the method's name, which is what the other class's object would run."""
+        if via != "receiver_call" or not via_binding or via_binding == "super" or not target:
+            return None
+        maker = self.names.read(self.module_of.get(cfile), caller, via_binding)
+        found = self.names.identities(_owner(maker), via_binding) if maker else set()
+        held = next(iter(found))[1] if len(found) == 1 and next(iter(found))[0] == "def" else None
+        owner, _, short = target.rpartition(".")
+        if held not in self.classes or owner not in self.classes:
+            return None
+        others = [cls for cls in self.overrides.binders(short) if cls != owner]
+        if not others:
+            return None
+        for cls in self.overrides.mro(held) or (held,):
+            if cls in self.overrides.binders("__new__"):
+                return (f"; {held} builds its object through {cls}.__new__, which may return an object of another class, "
+                        f"and {others[0]} binds {short}")
+        metaclasses = [cls for cls in self.overrides.binders("__call__") if "builtins.type" in (self.overrides.mro(cls) or ())]
+        if not metaclasses:
+            return None
+        files = {module: file for file, module in self.module_of.items()}
+        for cls in self.overrides.mro(held) or (held,):
+            module, _, name = cls.rpartition(".")
+            while module and module not in files and "." in module:
+                module, _, outer = module.rpartition(".")
+                name = f"{outer}.{name}"
+            if module in files and self.receiver_flow.metaclassed(files[module], name.rsplit(".", 1)[-1]):
+                return (f"; {cls} names a metaclass, and {metaclasses[0]} is one whose __call__ may build an object of another "
+                        f"class than {held}, and {others[0]} binds {short}")
+        return None
+
+    def is_field_class(self, cls):
+        """Whether `cls` is a model field class: one of Django's own (`django.db.models.fields`, the content types' and the
+        postgres fields), or a class of the workspace or of an installed package whose bases lead to one (a `ForeignKey`
+        subclass, a third party `CharField`). A package class is read through the environment's bases (envclasses.py)."""
+        if cls.startswith(FIELD_MODULES):
+            return _django_field(cls)
+        env = self.envclasses
+        known = env is not None and env.knows(cls)
+        if cls not in self.classes and not known:
+            return False
+        lineage = self.overrides.ancestors(cls) if cls in self.classes else env.ancestors(cls)
+        for ancestor in lineage:
+            if _django_field(ancestor):
+                return True
+            if ancestor not in self.classes and env is not None and env.knows(ancestor) and any(
+                    _django_field(deeper) for deeper in env.ancestors(ancestor)):
+                return True
+        return False
+
+    def is_field_object(self, owner, via, via_binding, receiver_from, callee, caller, cfile, cline, ccol):
+        """Whether the receiver of a call that reaches a method of the field class `owner` is shown to be the field itself,
+        not a model instance's value for it: `self` in a method of a field class (and `super()` there), an object the call
+        makes from a field class (`models.CharField(max_length=5).clean(...)`, `x = Shouting(); x.shout()`), or the class
+        named directly (`Field.clean(self, value, None)`)."""
+        parts = callee.split(".")
+        holder = _owner(caller)
+        if holder in self.classes and caller in self.methods and caller not in self.static and self.is_field_class(holder):
+            if via == "param" and self.first_parameter.get(caller) == via_binding and len(parts) == 2:
+                return True
+            if via == "receiver_call" and via_binding == "super":
+                return True
+        if len(parts) >= 2 and parts[-2] == owner.rsplit(".", 1)[-1]:
+            return True
+        if receiver_from and self.is_field_class(receiver_from):
+            return True
+        exact = self.exact_classes(via, via_binding, callee, cfile, cline, ccol, environment=True)
+        return bool(exact) and all(self.is_field_class(c) for c in exact)
+
+    def through_field_value(self, target, via, via_binding, receiver_from, callee, caller, cfile, cline, ccol):
+        """descriptor, for a method of a model field class that Jedi reached through a receiver the program does not show to
+        be the field. A field is a descriptor on its model, so an instance's `attr` is the value (a related model's
+        instance, a string), and the call runs the value's method. Jedi's plugin knows that only for a model whose
+        metaclass is named `ModelBase`, so a model with a metaclass of its own that subclasses it (`rules`' `RulesModelBase`)
+        has every field typed as the field object, and whatever the field's value flows through before the call (a name, a
+        tuple, a loop, a walrus, an argument) keeps that type. The field class may be Django's or any class below one."""
+        owner, _, short = target.rpartition(".")
+        if not owner or not callee or "." not in callee or callee.rsplit(".", 1)[-1] != short:
+            return None
+        if not self.is_field_class(owner) or self.is_field_object(owner, via, via_binding, receiver_from, callee, caller,
+                                                                    cfile, cline, ccol):
+            return None
+        return (f"; {short} is a method of the field class {owner}, and the receiver is not shown to be a field: an instance's "
+                "field attribute is the field's value (a related model's instance, a plain value), not the field, which Jedi "
+                "types only for a model whose metaclass is named ModelBase")
+
+    def through_reclassed(self, target):
+        """overridable, for a call whose method belongs to a class whose instances may change class (`__class__` is
+        assigned through an object of the class or of one below it, as a model's `from_db` does to give each row the class
+        its kind column names): whatever the receiver is typed as, the object may be an instance of a class beside the
+        target's, and any class of the repository that binds the name may be it (`Square.objects.first().area()` runs
+        `Circle.area` when the first row is a circle)."""
+        owner, _, name = target.rpartition(".")
+        site = self.overrides.reclassed().get(owner) if owner else None
+        if not site:
+            return None
+        others = [c for c in self.overrides.binders(name) if c != owner]
+        if not others:
+            return None
+        return (f"; an object whose methods include {owner}'s may change class (__class__ is assigned at {site}), and "
+                f"{others[0]} binds {name}" + (f" (and {len(others) - 1} more)" if len(others) > 1 else ""))
+
+    def through_receiver_flow(self, target, callee, cfile, cline):
+        """receiver, for a call of a method of a class of the repository whose receiver the text shows may be another object
+        than the one Jedi followed: a name bound again later in a loop, read in a nested function that its function binds
+        more than once, a slice or negative index or a changed display, an element picked at run time from a display
+        (contextcloud/receiverflow.py). The call is unknown only when another class of the repository binds the same name,
+        which is the method a wrong receiver would run."""
+        owner, _, short = target.rpartition(".")
+        if owner not in self.classes or not callee or "." not in callee:
+            return None
+        others = [cls for cls in self.overrides.binders(short) if cls != owner]
+        if not others:
+            return None
+        why = self.receiver_flow.risk(cfile, cline, callee.rsplit(".", 1)[-1])
+        if not why:
+            return None
+        return f"; {why}, and {others[0]} binds {short}" + (f" (and {len(others) - 1} more)" if len(others) > 1 else "")
+
+    def made_by(self, module, scope, dotted):
+        """What the call `dotted(...)` made in `scope` of `module` runs, as the repository binds the name: ("class", symbol)
+        for a class, ("function", symbol) for a function whose returns were read (`return_shapes`), None for anything else
+        (a builtin, a method, a name bound more than once, a package's function)."""
+        head, _, rest = dotted.partition(".")
+        read = self.names.read(module, scope, head)
+        if read is None or "." in rest:
+            return None
+        held = self.names.identities(_owner(read), head)
+        if rest:
+            if len(held) != 1 or next(iter(held))[0] != "module":
+                return None
+            held = self.names.identities(next(iter(held))[1], rest)
+        if len(held) != 1:
+            return None
+        kind, symbol = next(iter(held))[:2]
+        if kind != "def":
+            return None
+        if symbol in self.classes:
+            return ("class", symbol) if self.class_unproved(symbol) is None else None
+        return ("function", symbol) if symbol in self.return_shapes else None
+
+    def bound_once(self, module, scope, dotted):
+        """Whether the name a call `dotted(...)` reads is bound exactly once where it is read, and no other code assigns it
+        (`lib.K = load()` in another module, a patch), so two such calls make the same thing. A name bound again between the
+        two calls may name something else at the second."""
+        head, _, rest = dotted.partition(".")
+        read = self.names.read(module, scope, head)
+        if read is None or "." in rest:
+            return False
+        held = self.names.identities(_owner(read), head)
+        symbol = read
+        if rest:
+            if len(held) != 1 or next(iter(held))[0] != "module":
+                return False
+            module_symbol = next(iter(held))[1]
+            held = self.names.identities(module_symbol, rest)
+            symbol = f"{module_symbol}.{rest}"
+        if symbol in self.patched or _owner(symbol) in self.patched_any:
+            return False
+        return len(held) == 1
+
+    def unfollowed_union(self, alternatives, module, scope):
+        """Why the alternatives are more than one value Jedi may have cut down, or None. A returned tuple is read position
+        by position (a `0|` prefix), and a value that is not a tuple display may be a tuple of anything, so it joins every
+        position as well as standing alone. In each group the alternatives must be one call written again (only when the
+        name it calls is bound once, since the same text may call another thing the second time) or calls that are all
+        shown to make one class."""
+        positions: dict = {}
+        whole: list = []
+        for text in alternatives:
+            place, bar, rest = text.partition("|")
+            if bar:
+                positions.setdefault(place, []).append(rest)
+            else:
+                whole.append(text)
+        for written in ([whole] if whole else []) + [group + whole for group in positions.values()]:
+            # two values the text gives no class for are two values, though both are written `?`
+            group = set(written)
+            if len(group) < 2:
+                only = next(iter(group))
+                if len(written) < 2 or (only != receiverflow.UNFOLLOWED and self.bound_once(module, scope, only[len("call:"):])):
+                    continue
+            classes, why = self.classes_of(sorted(group), module, scope)
+            if classes is None:
+                return why
+            if len(classes) != 1:
+                return f"they are objects of {len(classes)} classes"
+        return None
+
+    def classes_of(self, alternatives, module, scope, seen=frozenset()):
+        """The classes the alternatives (`receiverflow.alternative`) are shown to make, or the first one that is not shown
+        to make a class, as (classes, None) or (None, why). A call of a function is followed through the values the
+        function returns (`return_shapes`)."""
+        classes = set()
+        for alternative in alternatives:
+            if alternative == receiverflow.NO_VALUE:
+                continue
+            if alternative == receiverflow.UNFOLLOWED:
+                return None, "a value the text gives no class for"
+            made = self.made_by(module, scope, alternative[len("call:"):])
+            if made is None:
+                return None, f"the result of {alternative[len('call:'):]}(), which is not a class of the repository"
+            kind, symbol = made
+            if kind == "class":
+                classes.add(symbol)
+                continue
+            if symbol in seen:
+                return None, f"the returns of {symbol}, which return one another"
+            found, why = self.classes_of_returns(symbol, seen | {symbol})
+            if found is None:
+                return None, why
+            classes |= found
+        return classes, None
+
+    def classes_of_returns(self, function, seen=frozenset()):
+        """What the values a function returns are shown to be, as `classes_of` answers, when its returns were read."""
+        shapes = self.return_shapes.get(function)
+        if not shapes:
+            return None, f"the returns of {function}, which are not read"
+        classes = set()
+        for file, _line, shape in shapes:
+            found, why = self.classes_of([shape.partition("|")[2] or shape], self.module_of.get(file), function, seen)
+            if found is None:
+                return None, f"{why}, returned by {function}"
+            classes |= found
+        return classes, None
+
+    def through_partial_union(self, target, caller, callee, cfile, cline):
+        """receiver, for a call of a method of a class of the repository on a name that holds more than one value where the
+        call is made (two bindings that reach it, one a nested function rebinds through `nonlocal`, one inside a `with` body
+        that an earlier binding outlives) when the values are not all calls of one class: Jedi types the name from the
+        values it can type and drops the others (a parameter, the result of a function it cannot read), and answers the
+        one class it kept. Unknown only when another class of the repository binds the same name."""
+        owner, _, short = target.rpartition(".")
+        if owner not in self.classes or not callee or "." not in callee:
+            return None
+        others = [cls for cls in self.overrides.binders(short) if cls != owner]
+        held = self.receiver_flow.alternatives(cfile, cline, callee.rsplit(".", 1)[-1])
+        if len(held) < 2:
+            return None
+        why = self.unfollowed_union(held, self.module_of.get(cfile), caller)
+        if why is None:
+            return None
+        return (f"; the receiver's name holds {len(held)} values where the call is made, and Jedi follows only those it can "
+                f"type, but {why}" + self._binders_note(others, short))
+
+    def class_unproved(self, cls):
+        """None when a call of the class is shown to make an object of it, else why not: a class in its order that binds
+        `__new__` or whose metaclass binds `__call__` may make an object of another class, and an object of a class that
+        binds `__call__` may be called, which runs that method (its values are proved like a function's)."""
+        order = self.overrides.mro(cls) or (cls,)
+        news = self.overrides.binders("__new__")
+        for member in order:
+            if member in news:
+                return f"{member} binds __new__, which may return an object of another class"
+        calls = self.overrides.binders("__call__")
+        metaclasses = [member for member in calls if "builtins.type" in (self.overrides.mro(member) or ())]
+        if metaclasses:
+            files = {module: file for file, module in self.module_of.items()}
+            for member in order:
+                module, _, name = member.rpartition(".")
+                while module and module not in files and "." in module:
+                    module, _, outer = module.rpartition(".")
+                    name = f"{outer}.{name}"
+                if module in files and self.receiver_flow.metaclassed(files[module], name.rsplit(".", 1)[-1]):
+                    return f"{member} names a metaclass, and {metaclasses[0]} binds __call__"
+        for member in order:
+            if member in calls and member not in metaclasses:
+                why = self.function_unproved(f"{member}.__call__")
+                if why:
+                    return why
+        return None
+
+    def function_unproved(self, function, seen=frozenset(), depth=0):
+        """None when every value a function returns or yields is shown to be a constant or a call of a class (or of a
+        function whose values are shown the same way), else why not. A function the index has no values for (a package's, a
+        decorated one, one deeper than the budget) is not shown."""
+        if function in seen:
+            return None
+        if depth > 8:
+            return f"the returns of {function} are followed too deep to prove"
+        if function in self.decorated:
+            return f"{function} is decorated, and the decorator decides what it hands back"
+        shapes = self.return_shapes.get(function)
+        if not shapes:
+            return f"{function} is not a function of the repository whose returns were read"
+        for file, _line, shape in shapes:
+            text = re.sub(r"^\d+\|", "", shape)
+            if text == receiverflow.NO_VALUE:
+                continue
+            if text == receiverflow.UNFOLLOWED:
+                return f"{function} returns a value the text gives no class for"
+            made = self.made_by(self.module_of.get(file), function, text[len("call:"):])
+            if made is None:
+                return f"{function} returns the result of {text[len('call:'):]}(), which is not a class of the repository"
+            kind, symbol = made
+            why = self.function_unproved(symbol, seen | {function}, depth + 1) if kind == "function" else None
+            if why:
+                return why
+        return None
+
+    def environment_modules(self):
+        """The dotted names of the modules of the environment's packages that hold a class the index knows, as a set."""
+        modules = self.__dict__.get("_environment_modules")
+        if modules is None:
+            modules = set()
+            if self.envclasses is not None:
+                for cls in self.envclasses.classes:
+                    module = cls.rpartition(".")[0]
+                    while module and module not in modules:
+                        modules.add(module)
+                        module = module.rpartition(".")[0]
+            self.__dict__["_environment_modules"] = modules
+        return modules
+
+    def source_unproved(self, kind, symbol, cfile, seen, caller=None, depth=0):
+        """None when a flow the receiver of a call comes from is shown to end in a constant or a call of a class, else why
+        not. The default is not shown: a parameter, an attribute, a subscript, an element of a container, a call of an
+        outside function (`copy.copy`, `functools.partial`, `max`) and a value with no flow recorded are all unproved."""
+        key = (kind, symbol)
+        if key in seen:
+            return None
+        seen.add(key)
+        if depth > 12:
+            return "its flows are followed too deep to prove"
+        if symbol in self.modules:
+            return None
+        if symbol in self.parameters and (_owner(symbol) == caller or self.first_parameter.get(_owner(symbol)) == symbol):
+            return None            # a parameter of the function the call is in, which Jedi typed by its declaration (trusted), `self` and `cls` are the object the method was called on, judged by `overridable`
+        if symbol in self.classes:
+            return self.class_unproved(symbol)
+        if kind in ("items", "value") and symbol in self.environment_modules():
+            return None          # an outside module read by name (`models` of `django.db.models`), not an object the receiver is
+        if kind in ("return", "value") and self.is_field_class(symbol):
+            return None          # a model field read through an instance is judged by the field rules (`through_field_value`)
+        if symbol == "typing.cast":
+            return None          # `cast(Cat, x)` says what the object is, and `through_contradicted` compares it with what is built
+        if kind in ("return", "return_items") or (kind == "items" and symbol in self.return_shapes):
+            return self.function_unproved(symbol)       # the elements of what a function returns: a generator, an unpacked tuple
+        if kind in ("value", "access") and symbol in self.return_shapes:
+            return self.function_unproved(symbol)         # a function read as a value (a lambda's name), a property, a classmethod
+        if kind in ("value", "access"):
+            flows = self.value_flows.get(symbol)
+            if flows is None:
+                scope, _, name = symbol.rpartition(".")
+                read = self.names.read(self.module_of.get(cfile), scope, name) if scope else None
+                found = self.names.identities(_owner(read), name) if read else set()
+                if found and all(item[0] in ("import", "module") for item in found):
+                    return None
+                if len(found) == 1 and next(iter(found))[0] == "def" and next(iter(found))[1] != symbol:
+                    return self.source_unproved(kind, next(iter(found))[1], cfile, seen, caller, depth + 1)
+                return f"{symbol} is {'a parameter' if symbol in self.parameters else 'a value no flow of the text is recorded for'}"
+            for sub_kind, source, _file, _line in flows:
+                why = self.source_unproved(sub_kind, source, cfile, seen, caller, depth + 1)
+                if why:
+                    return why
+            return None
+        return f"{symbol} is read as {kind}, which the text does not follow to a class"
+
+    def through_unproved_receiver(self, target, callee, cfile, cline, ccol, via, via_binding, caller):
+        """receiver, for a call of a method of a class of the repository on an object the receiver's flows do not all
+        prove is made by a call of a class or by a function whose values are all so (`pick(flag, other)` that returns its
+        argument, a generator, a classmethod, `copy.copy(x)`, `functools.partial(f)(...)`, an instance's `__call__`, a
+        class that binds `__new__`): Jedi names the class of the values it can type and drops the rest. The proof is a
+        closed list (`source_unproved`), so a value of a shape nobody listed is not followed. A receiver that is a
+        parameter is judged by its own rules. The method called is not a value its receiver came from."""
+        owner, _, short = target.rpartition(".")
+        if owner not in self.classes or not callee or "." not in callee or via == "param":
+            return None
+        if via == "receiver_call" and via_binding == "super":
+            return None            # `super().m()` runs the next class in the caller's order, which `through_super` judges
+        if self.receiver_flow.positional(cfile, cline, callee.rsplit(".", 1)[-1]):
+            return None            # a position of a container is judged by `through_receiver_flow`
+        # The callee's own access is the method called. The `items` flows beside a value are the elements of the receiver, not
+        # the receiver. The first parameter of a method (`self.pet.speak()`) starts the chain and is not what is called on.
+        flows = [(kind, source) for kind, source in self.callee_flows.get((cfile, cline, ccol), ())
+                 if not (kind == "access" and source == target) and not kind.endswith("items")
+                 and not (source in self.parameters and self.first_parameter.get(_owner(source)) == source)]
+        seen: set = set()
+        for kind, source in flows:
+            why = self.source_unproved(kind, source, cfile, seen, caller)
+            if why:
+                others = [cls for cls in self.overrides.binders(short) if cls != owner]
+                return f"; the receiver is not shown to be made by a call of a class: {why}" + self._binders_note(others, short)
+        return None
+
+    @staticmethod
+    def _binders_note(others, short):
+        """What a wrong receiver would run, when the repository has it: another class that binds the method's name. An
+        object of a class outside the repository (a dict, a file) binds names too, so a call is unknown with none."""
+        if not others:
+            return f", and an object of a class outside the repository may bind {short}"
+        return f", and {others[0]} binds {short}" + (f" (and {len(others) - 1} more)" if len(others) > 1 else "")
 
     def through_class_attribute(self, caller, callee, cfile, cline, ccol):
         """overridable, for a call whose callee is read through a class attribute of the first parameter (`self.maker()`,
@@ -1138,6 +1793,205 @@ class _Rules:
                         todo.append(("return", src, False))
         return None
 
+    def through_patched_name(self, via, callee, caller, cfile, target):
+        """patched, for a call whose callee starts from a name the module imported: `gateway.charge(...)` and
+        `requests.get(url).json()` read `charge` or `get` from the module `gateway` or `requests` is an import of, and the
+        method on the result of a call runs on whatever that call gave back. The call is patched when a patch changes
+        what the name holds (`mock.patch("shop.checkout.gateway")`), when a patch changes the attribute in the module
+        every importer shares (`mock.patch("shop.checkout.gateway.charge")` or `mock.patch("shop.gateway.charge")`, the
+        paths `_write_into` also keys by the module), or when a write through a module the program does not identify
+        names the attribute (`ANY_MODULE`). `callee` is read as written: a plain `head.attribute`, or one that is followed
+        by a call (`head.attribute(...).method`)."""
+        match = _IMPORTED_HEAD.match(callee or "")
+        if not match:
+            return None
+        head, attribute = match.group(1), match.group(2)
+        module = self.module_of.get(cfile)
+        held = self.names.read(module, caller, head)
+        if not held:
+            return None
+        if held in self.patched:
+            return "; the name " + held + " is assigned at " + ", ".join(sorted(self.patched[held]))
+        if not attribute:
+            return None
+        found = self.names.identities(_owner(held), head)
+        if len(found) == 1:
+            kind, seed = next(iter(found))[:2]
+            if kind in ("module", "import") and not seed.startswith("?"):
+                if f"{seed}.{attribute}" in self.patched:
+                    return (f"; {seed}.{attribute} is assigned at "
+                            + ", ".join(sorted(self.patched[f"{seed}.{attribute}"])))
+                if seed in self.patched_any:
+                    return (f"; any attribute of {seed} may be assigned at " + ", ".join(sorted(self.patched_any[seed]))
+                            + ", where the name is computed")
+                if wild := self.wildcard_sites(attribute):
+                    return (f"; {attribute} of a module the program does not identify is assigned at "
+                            + ", ".join(sorted(wild)))
+        return None
+
+    def wildcard_sites(self, attribute):
+        """The sites of writes into any module that name `attribute`. A write whose module the text names through a helper
+        or a constant counts only while a symbol it reads may change: the helper's method overridden in a class below it,
+        or the helper or the constant assigned from outside."""
+        live = []
+        for site in self.patched.get(f"{ANY_MODULE}.{attribute}", ()):
+            place, mark, vias = site.partition(SITE_VIA)
+            if not mark or any(via in self.overridden or via in self.patched or _owner(via) in self.patched_any
+                               for via in vias.split(",")):
+                live.append(place)
+        return live
+
+    def through_unidentified_module(self, via, callee, target):
+        """patched, for a call of a plain name or a module's attribute when a write through a module the program does not
+        identify names that attribute (`patch.object(load("shop.checkout"), "charge")`): the module may be the one that
+        holds the callee."""
+        if via not in ("name", "module") or not callee:
+            return None
+        short = callee.rsplit(".", 1)[-1]
+        where = self.wildcard_sites(short)
+        if where and short.isidentifier():
+            return f"; {short} of a module the program does not identify is assigned at " + ", ".join(sorted(where))
+        return None
+
+    def through_related_manager(self, via, via_binding, callee, caller):
+        """overridable, for `self.get_queryset()` and the other methods Django's related manager classes define
+        (managerhooks.py) in a method of a manager of the workspace: the object may be an instance of the subclass Django
+        builds for a related accessor, which defines them itself, and no class of the workspace is that subclass."""
+        if via != "param" or not callee or caller not in self.methods:
+            return None
+        match = _PLAIN_RECEIVER.fullmatch(callee)
+        if not match or self.first_parameter.get(caller) != via_binding:
+            return None
+        name = callee.rsplit(".", 1)[-1]
+        cls = _owner(caller)
+        if name not in managerhooks.RELATED_MANAGER_METHODS or cls not in self.classes or not (
+                self.ancestors(cls) & managerhooks.MANAGER_BASES):
+            return None
+        return (f"; {cls} is a manager, and an object of it reached through a related accessor is an instance of the "
+                f"subclass Django builds, which defines {name} itself")
+
+    def through_returned_classes(self, target, callee, cfile, cline, ccol):
+        """overridable, for a method called on a value a workspace function returns when that function also returns an
+        object of a class that runs another definition of the method: Jedi follows the returns it can type (a parameter
+        handed on, with the argument's class) and names the target from those, but the function's other returns are
+        objects of other classes (`return method` beside `return Wrapper(method)`), and any of them may be the receiver.
+        The returns are followed through names and through the returns of other workspace functions."""
+        owner, _, short = target.rpartition(".")
+        if owner not in self.classes or not callee or "." not in callee:
+            return None
+        todo = [(kind, source) for kind, source in self.callee_flows.get((cfile, cline, ccol), ()) if kind in ("value", "return")]
+        seen, built, unread = set(), set(), set()
+        while todo and len(seen) < 60:
+            kind, symbol = todo.pop()
+            if (kind, symbol) in seen:
+                continue
+            seen.add((kind, symbol))
+            if kind == "value":
+                if symbol in self.classes:
+                    continue
+                todo += [(sk, src) for sk, src, _f, _l in self.value_flows.get(symbol, ()) if sk in ("value", "return")]
+            elif kind == "return":
+                returned = self.return_flows.get(symbol, ())
+                for sk, src, _f, _l in returned:
+                    if sk == "value" and src in self.classes:
+                        built.add(src)
+                    elif sk == "value" and _owner(src) in self.modules:
+                        found = self.names.identities(_owner(src), src.rsplit(".", 1)[-1])
+                        if classes := {i[1] for i in found if i[0] == "def" and i[1] in self.classes}:
+                            built |= classes
+                        elif all(i[0] == "def" for i in found) and len({r[1] for r in returned if r[0] in ("value", "return")}) > 1:
+                            unread.add(src)      # a module name bound by an assignment, not a class: `Wrapped = get_class(...)`
+                    elif sk in ("value", "return"):
+                        todo.append((sk, src))
+        for cls in sorted(built):
+            ran = self.overrides.runs(cls, short, owner, None, cls)
+            if ran != owner:
+                what = "which cannot be read" if ran == UNSURE else f"which runs {ran}.{short}"
+                return (f"; the receiver comes from a function that returns an object of {cls}, {what}, beside the "
+                        f"{owner} Jedi followed")
+        if unread:
+            return (f"; the receiver comes from a function that returns more than one thing, among them {sorted(unread)[0]}, "
+                    f"a name bound in a way the program's text does not show a class for, beside the {owner} Jedi followed")
+        return None
+
+    def through_overridden_getter(self, target, caller, callee, cfile, cline, ccol):
+        """overridable, for a method called on a value that a method or property of a workspace class returns, when a class
+        below it overrides that getter and the override returns an object of a class that runs another definition of the
+        method (`self.get_object().render()` where a base view's `get_object` returns an `Alpha` and a subclass's returns
+        a `Beta`, or `self.object.render()` on a `cached_property`). Jedi follows the one definition it resolved, the base's,
+        and names the target from what that returns. The getter that runs is the first in the order of the object's class,
+        which is the caller's class or one below it when the getter is read through the first parameter, and any class
+        below the getter's own class otherwise. An override whose returns show no class counts as one the rule cannot
+        read, which matters only when another class binds the method's name."""
+        owner, _, short = target.rpartition(".")
+        if owner not in self.classes or not callee or "." not in callee:
+            return None
+        getters = sorted({source for kind, source in self.callee_flows.get((cfile, cline, ccol), ())
+                          if kind == "return" and source in self.methods and _owner(source) in self.classes})
+        if not getters:
+            return None
+        others = [cls for cls in self.overrides.binders(short) if cls != owner]
+        first = self.first_parameter.get(caller)
+        caller_class = _owner(caller)
+        for getter in getters:
+            home, _, name = getter.rpartition(".")
+            through_first = bool(first) and caller in self.methods and caller not in self.static \
+                and caller_class in self.classes and callee.startswith(f"{first.rsplit('.', 1)[-1]}.{name}")
+            running: Dict[str, str] = {}
+            for below in self.overrides.below(caller_class if through_first else home):
+                ran = self.overrides.runs(below, name, home, None, below)
+                if ran != home:
+                    running.setdefault(ran, below)
+            hidden = self.overrides.hidden_below(name, home)
+            if hidden and others:
+                return f"; the receiver comes from {getter}, which {hidden}, whose bases are not all known, may override"
+            for ran, below in sorted(running.items()):
+                definition = f"{ran}.{name}"
+                if ran == UNSURE or definition not in self.methods:
+                    if others:
+                        return f"; the receiver comes from {getter}, and which definition {below} runs cannot be read"
+                    continue
+                built = self._classes_returned(definition)
+                if not built and others:
+                    return (f"; the receiver comes from {getter}, which {definition} overrides with a return that shows "
+                            "no class")
+                for built_class in sorted(built):
+                    ran_method = self.overrides.runs(built_class, short, owner, None, built_class)
+                    if ran_method != owner:
+                        what = "which cannot be read" if ran_method == UNSURE else f"which runs {ran_method}.{short}"
+                        return (f"; the receiver comes from {getter}, which {definition} overrides with a return of an "
+                                f"object of {built_class}, {what}, beside the {owner} Jedi followed")
+        return None
+
+    def _classes_returned(self, definition: str) -> Set[str]:
+        """The classes of the workspace that a method or property returns, through names and through the returns of other
+        workspace functions, in at most 60 steps."""
+        todo = [("return", definition)]
+        seen, built = set(), set()
+        while todo and len(seen) < 60:
+            kind, symbol = todo.pop()
+            if (kind, symbol) in seen:
+                continue
+            seen.add((kind, symbol))
+            if kind == "value" and symbol in self.classes:
+                built.add(symbol)
+                continue
+            flows = self.return_flows if kind == "return" else self.value_flows
+            todo += [(sk, src) for sk, src, _f, _l in flows.get(symbol, ()) if sk in ("value", "return")]
+        return built
+
+    def through_decorated_class(self, via, bindings, target):
+        """returned, for `Name(...)` where `Name` is a class of the workspace that a decorator of the workspace wraps and
+        Jedi's answer is another class: Jedi takes the decorator's declared return (`-> type[Base]`) for what the name holds,
+        while the name holds whatever the decorator returns, which is the class itself for a registering decorator."""
+        if via != "name" or not target or len(bindings) != 1:
+            return None
+        kind, symbol = next(iter(bindings))[:2]
+        if kind != "def" or symbol not in self.classes or symbol == target or symbol not in self.decorated:
+            return None
+        deco = self.decorated[symbol][0][0]
+        return f"; {symbol} is decorated by {deco}, so the name holds what {deco} returns, and Jedi named {target}"
+
     def through_synthetic(self, target):
         """synthetic: Jedi's own folder defined the target (its Django plugin resolves a model manager's `create` to
         `_BaseQuerySet.create`, a class in a bundled stub that no code defines), so no program runs it. The call is
@@ -1192,6 +2046,9 @@ class _Rules:
             pass                  # decided above, by the name the receiver is made from
         elif target and target.startswith(DESCRIPTORS):
             rule = "descriptor"
+        elif target and callee and (found := self.through_field_value(
+                target, via, via_binding, receiver_from, callee, caller, cfile, cline, ccol)):
+            rule, detail = "descriptor", found
         elif via == "name" and via_binding in multiply_defined:
             rule, detail = "rebound", f"; {via_binding} is defined more than once"
         elif target in multiply_defined:
@@ -1210,6 +2067,10 @@ class _Rules:
         elif read and _owner(read) in patched_any:
             rule, detail = "patched", (f"; any attribute of {_owner(read)} may be assigned at "
                                        + ", ".join(sorted(patched_any[_owner(read)])) + ", where the name is computed")
+        elif found := self.through_patched_name(via, callee, caller, cfile, target):
+            rule, detail = "patched", found
+        elif found := self.through_unidentified_module(via, callee, target):
+            rule, detail = "patched", found
         elif via in ("name", "module") and callee and (star := names.wrong_star(
                 via_binding if via == "module" else module_of.get(cfile), read, target, callee.rsplit(".", 1)[-1])):
             rule, detail = "unbound", (f"; the star import of {star} does not bind {callee.rsplit('.', 1)[-1]}: it binds "
@@ -1221,14 +2082,23 @@ class _Rules:
             rule, detail = "patched", f"; {callee.rsplit('.', 1)[-1]} of {variable} is assigned at " + ", ".join(sorted(where))
         elif found := self.assigned_through_instance(receiver_types, via, callee):
             rule, detail = "patched", found
+        elif found := self.through_decorated_class(via, bindings, target):
+            rule, detail = "returned", found
         elif found := self.through_return(target, via_binding, read, bindings, receiver_types, callee, cfile, cline,
                                           ccol):
             rule, detail = "returned", found
         elif via == "name" and via_binding and (via_binding in self.parameters or ".<lambda>." in via_binding) and (
                 found := self.through_parameter(target, via_binding)):
             rule, detail = found
+        elif found := self.through_related_manager(via, via_binding, callee, caller):
+            rule, detail = "overridable", found
         elif via == "param" and target and (found := self.through_receiver(target, via_binding)):
             rule, detail = found
+        elif via != "param" and target and (found := self.through_returned_classes(target, callee, cfile, cline, ccol)):
+            rule, detail = "overridable", found
+        elif via != "param" and target and (found := self.through_overridden_getter(target, caller, callee, cfile, cline,
+                                                                                  ccol)):
+            rule, detail = "overridable", found
         elif via != "param" and target and (found := self.through_object(via, via_binding, receiver_types, caller, cfile,
                                                                           target)):
             rule, detail = found
@@ -1239,6 +2109,14 @@ class _Rules:
                 found := self.through_environment(target, via, via_binding, callee, cfile, cline, ccol,
                                                   receiver_class)):
             rule, detail = found
+        elif target and (found := self.through_reclassed(target)):
+            rule, detail = "overridable", found
+        elif target and callee and (found := self.through_receiver_flow(target, callee, cfile, cline)):
+            rule, detail = "receiver", found
+        elif target and callee and (found := self.through_contradicted(target, callee, caller, cfile, cline)):
+            rule, detail = "receiver", found
+        elif found := self.through_constructed(via, via_binding, caller, cfile, target):
+            rule, detail = "receiver", found
         elif target and callee and (
                 found := self.through_class_attribute(caller, callee, cfile, cline, ccol)):
             rule, detail = found
@@ -1248,6 +2126,10 @@ class _Rules:
         elif (cfile, cline, ccol) in self.loaded_sites:
             rule, detail = "loaded", (f"; the callee comes from {self.loaded_sites[(cfile, cline, ccol)]}, code loaded "
                                       "by name when the program runs, which may define its own")
+        elif target and callee and (found := self.through_partial_union(target, caller, callee, cfile, cline)):
+            rule, detail = "receiver", found
+        elif target and callee and (found := self.through_unproved_receiver(target, callee, cfile, cline, ccol, via, via_binding, caller)):
+            rule, detail = "receiver", found
         elif target and target.rsplit(".", 1)[0] in self.protocols:
             owner = target.rsplit(".", 1)[0]
             rule, detail = "protocol", f"; {owner} is a Protocol, which says what an object offers, not which class it is"
@@ -1607,7 +2489,7 @@ def _stale(db: sqlite3.Connection, tier: str, within: str = "") -> List[int]:
 
 
 def _overrides(db: sqlite3.Connection, view: str, edge_view: str, classes: set, methods: set, own_methods: dict,
-               patched_any: dict, names: "_Names", module_of: dict, modules: set, first_parameter: dict):
+               patched_any: dict, names: "_Names", module_of: dict, modules: set, first_parameter: dict, env=None):
     """The inputs of `overridable`'s walk over the method resolution order (overrides.py), read from the index: each
     class's bases in the order written, the classes whose bases are not all known, the methods read through a class by
     name (`class_read` flows), each method's decorators, the class-level names a method is bound to besides its own, and
@@ -1622,6 +2504,7 @@ def _overrides(db: sqlite3.Connection, view: str, edge_view: str, classes: set, 
     assignment to `__class__` is kept with the class whose instances it changes, when that is known: written through a
     method's first parameter, or through an object Jedi knows the class of; one through any other object (a local, a
     function's parameter) is not followed."""
+    from contextcloud.classfacts import ROW_KINDS, ClassFacts
     from contextcloud.overrides import Overrides
     flow_view = "working_flows" if view == "working" else "(SELECT * FROM flows WHERE tier = 'saved')"
     jedi = {(file, line, col): (parent if resolution == "semantic" else None) for child, parent, resolution, file, line, col
@@ -1662,8 +2545,10 @@ def _overrides(db: sqlite3.Connection, view: str, edge_view: str, classes: set, 
             " WHERE kind = 'writes_attribute' AND name = '__class__'"):
         _class_write(f"{file}:{line}", function, binding, held, resolution, methods, first_parameter, classes,
                      class_writes)
+    facts = ClassFacts(db.execute(f"SELECT holder_kind, file, line, col, source_kind, source FROM {flow_view}"
+                                  f" WHERE holder_kind IN ({', '.join('?' * len(ROW_KINDS))})", ROW_KINDS))
     return Overrides(classes, bases, opaque, hidden, own_methods, set(patched_any) & classes, reads, decorators,
-                     aliases, class_writes)
+                     aliases, class_writes, facts, reader, module_of, env)
 
 
 def _class_write(site: str, function, binding, held, resolution, methods, first_parameter, classes, out: list) -> None:
@@ -1672,6 +2557,10 @@ def _class_write(site: str, function, binding, held, resolution, methods, first_
         out.append((site, _owner(function)))
     elif resolution == "semantic" and held in classes:
         out.append((site, held))
+    elif function in methods and _owner(function) in classes:
+        # an object Jedi does not type (`instance = super().from_db(...)`, then `instance.__class__ = Circle`): in a method
+        # of Q the object is in practice one of Q's own, so Q and the classes below it are the ones that change class
+        out.append((site, _owner(function)))
 
 
 class _ClassFacts:
@@ -1717,6 +2606,27 @@ class _ClassFacts:
         if len(found) == 1 and next(iter(found))[0] == "module":
             return "unknown", None
         return "ambiguous", None                # a variable, a function's result, an import this cannot place
+
+    def outside_name(self, module: Optional[str], scope: str, dotted: str) -> Optional[str]:
+        """The name outside the repository a dotted name read in `scope` is bound to by an import (`models.base.ModelBase`
+        after `from django.db import models` is `django.db.models.base.ModelBase`), or a builtin's, else None."""
+        parts = dotted.split(".")
+        read = self.names.read(module, scope, parts[0])
+        if read is None:
+            return f"builtins.{dotted}" if len(parts) == 1 and hasattr(builtins, dotted) else None
+        found = {(b[0], b[1]) for b in self.names.identities(_owner(read), parts[0])}
+        for at, part in enumerate(parts[1:], 1):
+            if len(found) != 1:
+                return None
+            kind, what = next(iter(found))
+            if kind == "import" and self.outside(what):
+                return ".".join([what, *parts[at:]])
+            if kind != "module":
+                return None
+            found = {(b[0], b[1]) for b in self.names.identities(what, part)}
+        if len(found) == 1 and next(iter(found))[0] == "import" and self.outside(next(iter(found))[1]):
+            return next(iter(found))[1]
+        return None
 
     def base(self, file: str, line, col, child: str, text: str, by_jedi: Optional[str], bases: list, hidden: set,
              opaque: set) -> None:

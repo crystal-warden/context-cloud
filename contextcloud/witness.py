@@ -63,8 +63,16 @@ def _state(db: sqlite3.Connection, tier: str):
         _check_writable(db)
         state = incremental.State(db, tier)
         incremental._states[(id(db), tier)] = state
-    state.certify(db)          # a no-op when no file's row moved since it was last certified
+    if not state.stored:
+        state.certify(db)      # a no-op when no file's row moved since it was last certified
     return state
+
+
+def read_stored_certification(db: sqlite3.Connection) -> bool:
+    """Prepare a connection that cannot write to give witnesses of the saved tier from the answers the last certification
+    stored. True when they are current (incremental.holds_stored), so no certification runs and the index is not
+    written. False when they are not, and the caller then works on a copy it may certify."""
+    return incremental.read_stored(db, "saved")
 
 
 def _views(tier: str):
@@ -154,9 +162,17 @@ def _judged(db, state, sym_view, r, files, tier, judged, target, resolution, not
         # the usual assumptions are read for the target it chose, and its note is one more, with what would break it
         judged = (judged[0], target, *judged[2:])
         assumptions = _assumptions(db, state, sym_view, judged, outside, dist, dist_version, files)
+        from contextcloud import djangoruntime
+        breaks = {djangoruntime.ADMIN_SITE_NOTE: "the admin site or the method written to from outside, an admin config that "
+                                                 "names another default_site, a Django whose DefaultAdminSite differs",
+                  djangoruntime.VIEW_REQUEST_NOTE: "a call of the view, processor or middleware with another object, a decorator "
+                                                   "that changes the request, a middleware that passes on another request, "
+                                                   "a write to GET, POST or session, a request class below HttpRequest, "
+                                                   "another SESSION_ENGINE"}
         assumptions.append(_assumption(
             "unwrapped", note, [note], [f"{r[6]}:{r[7]}"],
-            "a manager declared by the model or a base, the name bound again, the class or module written to from outside",
+            next((text for prefix, text in breaks.items() if note.startswith(prefix)),
+                 "a manager declared by the model or a base, the name bound again, the class or module written to from outside"),
             short=note.split(": ", 1)[1].split(";")[0][:80]))
         base.update(certified=True, certainty="semantic", target=target, assumptions=assumptions,
                     summary=one_line({"certified": True, "assumptions": assumptions}))

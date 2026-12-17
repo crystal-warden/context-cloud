@@ -16,7 +16,7 @@ import re
 from typing import List, Optional, Tuple
 
 from contextcloud import pyparse
-from contextcloud.syntax import (ANY_ATTRIBUTE, GLOBALS_WRITERS, AttributeWrite, CallSite, ClassBase, Definition, DecoratorSite, FileSyntax,
+from contextcloud.syntax import (ANY_ATTRIBUTE, GLOBALS_WRITERS, PATCH_OBJECT_METHODS, AttributeWrite, CallSite, ClassBase, Definition, DecoratorSite, FileSyntax,
                                  ImportSite, Read, Scopes, StarImport)
 
 NEWLINE = re.compile(r"\r\n|\r|\n")
@@ -271,9 +271,15 @@ class _Reader:
             ends = (self.end_name(base) if isinstance(base, ast.Attribute)
                     else (base.func.lineno, self.col(base.func.lineno, base.func.col_offset)) if through
                     else (base.lineno, receiver) if named else None)
+            chain = base
+            while isinstance(chain, ast.Call) and isinstance(chain.func, ast.Attribute):
+                chain = chain.func.value          # `a.b.f().g()` is read through `a.b`, the receiver of `f`
+            owner = chain.value if isinstance(chain, ast.Attribute) else None
+            owner_at = (self.end_name(owner) if isinstance(owner, ast.Attribute)
+                        else (owner.lineno, self.col(owner.lineno, owner.col_offset)) if isinstance(owner, ast.Name) else None)
             self.out.calls.append(CallSite(scope, line, col, self.source(func), receiver_col=receiver,
                                            receiver_line=base.lineno if named else None, receiver_callee=through,
-                                           receiver_at=ends))
+                                           receiver_at=ends, owner_at=owner_at))
         else:
             self.out.calls.append(CallSite(scope, call.lineno, None, self.source(func)))
         self.patch(call, scope)
@@ -305,8 +311,10 @@ class _Reader:
             self.patch_object(args[0], args[1], args[1].lineno, scope)
         elif last == "patch" and args:
             self.patch_by_path(args[0], scope)
-        elif last == "object" and len(args) >= 2 and receiver_last == "patch":
+        elif last in PATCH_OBJECT_METHODS and len(args) >= 2 and receiver_last == "patch":
             self.patch_object(args[0], args[1], args[1].lineno, scope)
+        elif last == "spy" and len(args) >= 2:
+            self.patch_object(args[0], args[1], args[1].lineno, scope)     # pytest-mock: mocker.spy(obj, "name") swaps it
         elif last == "multiple" and args and receiver_last == "patch":
             self.patch_multiple(args[0], call.keywords, scope)
 
@@ -442,4 +450,5 @@ def analyze(text: str, module: str) -> Optional[FileSyntax]:
     reader.body(tree.body, module, False)
     reader.scopes.unsafe |= _binding_names(tree)
     reader.scopes.finish(reader.out.writes)
-    return reader.out
+    from contextcloud.patchmodules import narrow_writes
+    return narrow_writes(reader.out, text, module)

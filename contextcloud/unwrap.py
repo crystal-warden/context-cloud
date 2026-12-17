@@ -1,6 +1,6 @@
 """Calls whose answer Jedi gives as a wrapper or a stub, mapped to what runs.
 
-Three rules, each run after certification (`store.certify_full` and `incremental.State.certify` call `apply`) over the
+Four rules, each run after certification (`store.certify_full` and `incremental.State.certify` call `apply`) over the
 calls it concerns, and each owning those rows: a pass writes every such row's answer from the raw columns, so a row that
 was certain and no longer qualifies goes back to what certification gave it.
 
@@ -38,6 +38,16 @@ was certain and no longer qualifies goes back to what certification gave it.
    `overridable` rule judges. The rule does not apply when a write to the class or its bases from outside may change `m`
    (`patched`).
 
+4. **Related managers.** `topic.entry_set.order_by(...)`, a many-to-many `channel.checks.add(...)`: Jedi has no type for a
+   reverse accessor, and types a many-to-many one as a class only its plugin's stub has. `relatedmanagers` reads the
+   workspace's `ForeignKey` and `ManyToManyField` fields and Django's own related manager classes, and makes the call
+   certain, likely or unknown with a note saying how far it got (its docstring has the rules).
+
+Two more rules run in their own modules, after `urlconf`: `adminsite.py` types `admin.site.register(...)` and `viewrequest.py`
+types `request.GET.get(...)` and `request.user.has_perm(...)` in a routed or decorated view or a class view's methods, each by
+the framework's role for the object and not by Jedi. Their notes start `unwrapped: admin site` and `unwrapped: view request`,
+and this module leaves a row with such a note to them.
+
 The classes and modules of packages are read from their source in the environment (`Outside`), never imported.
 """
 from __future__ import annotations
@@ -50,12 +60,14 @@ import sqlite3
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
+from contextcloud import sourcetext
 from contextcloud.syntax import ANY_ATTRIBUTE
 from contextcloud import pyparse
 
 QUERYSET = "django.db.models.query.QuerySet"
 BASE_MANAGER = "django.db.models.manager.BaseManager"
 MODEL = "django.db.models.base.Model"
+MODEL_EXPORT = "django.db.models.Model"      # where `models.Model` is read from; the package's star imports hide its home
 STUB_CLASSES = ("django.db.models.query._BaseQuerySet",)
 # A stub-only module function the installed package defines once under the same name. Small and explicit.
 MODULE_STUBS = ("django.urls.conf.include",)
@@ -112,7 +124,7 @@ class Outside:
                                      (Path(folder, *parts, "__init__.py"), True)):
                 if path.is_file():
                     try:
-                        found = (pyparse.parse(path.read_text(errors="replace")), is_package)
+                        found = (pyparse.parse(sourcetext.text(path, "replace")), is_package)
                     except (SyntaxError, ValueError, OSError):
                         found = None
                     break
@@ -336,6 +348,7 @@ class _Context:
         self._manager_declared: Dict[str, bool] = {}
         self._distribution: Dict[str, Optional[tuple]] = {}
         self.symbol_exists_cache: Dict[str, bool] = {}
+        self._first_parameters: Optional[Dict[str, str]] = None
 
     # -- tables read lazily
     def bases(self) -> Dict[str, list]:
@@ -388,6 +401,18 @@ class _Context:
                 f"SELECT 1 FROM {self.sym_view} WHERE symbol = ? LIMIT 1", (symbol,)).fetchone() is not None
         return self.symbol_exists_cache[symbol]
 
+    def first_parameter(self, function: str) -> Optional[str]:
+        """The name of the first parameter of a function or method, None when it has none."""
+        if self._first_parameters is None:
+            first: Dict[str, tuple] = {}
+            for symbol, line, col in self.db.execute(
+                    f"SELECT symbol, line, col FROM {self.sym_view} WHERE symbol_kind = 'parameter'"):
+                owner, _, name = symbol.rpartition(".")
+                if owner not in first or (line or 0, col or 0) < first[owner][0]:
+                    first[owner] = ((line or 0, col or 0), name)
+            self._first_parameters = {owner: found[1] for owner, found in first.items()}
+        return self._first_parameters.get(function)
+
     def distribution(self, module: str) -> Optional[tuple]:
         """(name, version, hash) of the installed distribution that owns the top-level module, or None."""
         top = module.split(".")[0]
@@ -438,8 +463,8 @@ class _Context:
         self._mros[symbol] = None          # a cycle reads None
         if depth > 40:
             return None
-        if symbol == MODEL:
-            self._mros[symbol] = [symbol]
+        if symbol in (MODEL, MODEL_EXPORT):
+            self._mros[symbol] = [MODEL]
             return self._mros[symbol]
         if symbol in self.classes:
             ordered = sorted(self.bases().get(symbol, []))
@@ -456,6 +481,7 @@ class _Context:
                 return None
             bases = [b for b in bases if b != "builtins.object"]
             asked, symbol = symbol, f"{module}.{name}"
+        bases = [MODEL if base == MODEL_EXPORT else base for base in bases]
         lines = []
         for base in bases:
             line = self.mro(base, depth + 1)
@@ -643,15 +669,22 @@ def runtime_method(links: List[str], method: str) -> Optional[str]:
 
 COLUMNS = ("target", "target_module", "resolution", "candidates", "note", "outside", "dist", "dist_version", "dist_hash")
 SELECT = ("SELECT rowid, file, line, col, name, subject, raw_target, raw_module, raw_resolution, via, via_binding, "
-          + ", ".join(COLUMNS) + " FROM edges WHERE tier = ? AND kind = 'calls' AND (raw_target LIKE "
+          + ", ".join(COLUMNS) + ", owner_class FROM edges WHERE tier = ? AND kind = 'calls' AND (raw_target LIKE "
           "'django.db.models.query._BaseQuerySet.%' OR raw_target = ? OR raw_target LIKE 'builtins.classmethod.%' OR "
-          "raw_target LIKE 'builtins.staticmethod.%' OR (raw_target IS NULL AND via = 'name' AND via_binding IS NOT NULL))")
+          "raw_target LIKE 'builtins.staticmethod.%' OR (raw_target IS NULL AND via = 'name' AND via_binding IS NOT NULL)")
+# A related manager's call (`topic.entry_set.order_by()`) is a dotted callee Jedi gave no answer for, or an answer in a stub
+# class; only a workspace that makes foreign keys or many-to-many fields can have one.
+RELATED_SELECT = (" OR raw_target LIKE 'django.db.models.manager.RelatedManager.%' OR raw_target LIKE "
+                  "'django.db.models.manager.ManyRelatedManager.%' OR (raw_target IS NULL AND name LIKE '%.%.%'))")
 UPDATE = "UPDATE edges SET " + ", ".join(f"{c} = ?" for c in COLUMNS) + " WHERE rowid = ?"
 
 
 def apply(db: sqlite3.Connection, tier: str) -> Dict[str, int]:
     """Run the three passes over `tier`; the counts of rows by what they were made."""
-    rows = db.execute(SELECT, (tier, MODULE_STUBS[0])).fetchall()
+    from contextcloud import djangoruntime, relatedmanagers
+    view = "(SELECT * FROM edges WHERE tier = 'saved')" if tier != "working" else "working_edges"
+    related = relatedmanagers.has_relations(db, view)
+    rows = db.execute(SELECT + (RELATED_SELECT if related else ")"), (tier, MODULE_STUBS[0])).fetchall()
     if not rows:
         return {}
     meta = dict(db.execute("SELECT key, value FROM meta"))
@@ -660,16 +693,20 @@ def apply(db: sqlite3.Connection, tier: str) -> Dict[str, int]:
     writes, files = [], set()
     for row in rows:
         rowid, file, _line, _col, name, subject, raw, raw_module, raw_resolution, via, binding = row[:11]
-        current = tuple(row[11:])
+        current, owner_class = tuple(row[11:-1]), row[-1]
         if raw and raw.startswith(STUB_CLASSES[0] + "."):
-            answer = _stub_call(context, name, subject, file, raw)
+            answer = _stub_call(context, name, subject, file, raw, owner_class)
         elif raw == MODULE_STUBS[0]:
             answer = _stub_function(context, raw)
         elif raw and raw.startswith(("builtins.classmethod.", "builtins.staticmethod.")):
             answer = _classmethod_call(context, name, subject, file, via, raw)
+        elif raw and raw.startswith(relatedmanagers.RELATED_STUBS):
+            answer = _related_stub_call(context, name, subject, owner_class, raw)
         elif raw is None:
-            answer = _partial_call(context, name, subject, file)
-            if answer is None and current[4] and current[4].startswith(UNWRAPPED + ":"):
+            answer = _partial_call(context, name, subject, file) if name and name.isidentifier() else (
+                relatedmanagers.answer(context, name, subject, owner_class, raw_module, raw_resolution) if related else None)
+            if answer is None and current[4] and current[4].startswith(UNWRAPPED + ":") \
+                    and not current[4].startswith(djangoruntime.OWNED_NOTES):
                 # an answer this rule gave and no longer holds: what certification gives a call Jedi did not answer
                 answer = ("restored", (None, raw_module, raw_resolution, "[]", None, None, None, None, None))
         else:
@@ -744,10 +781,13 @@ def _workspace_offer(context: _Context, raw: str) -> List[str]:
             if n and context.symbol_exists(f"{module}.{n}.{short}")]
 
 
-def _stub_call(context: _Context, name: Optional[str], subject: Optional[str], file: str, raw: str):
+def _stub_call(context: _Context, name: Optional[str], subject: Optional[str], file: str, raw: str,
+               owner_class: Optional[str] = None):
     """Rule 1 for one call whose raw target is a `_BaseQuerySet` method."""
     method = raw.rsplit(".", 1)[1]
     chain = _chain(name or "")
+    if chain is None:           # not `Model.objects...`: a many-to-many accessor Jedi's plugin types as a queryset manager
+        return _related_stub_call(context, name, subject, owner_class, raw, _stub_fallback(context, raw, method))
     runtime = runtime_method(chain[1], method) if chain is not None and chain[2] == method else None
     if runtime is None or not _runtime_known(context, runtime):
         # a queryset held in a name, a related manager, or a method this table leaves out: unknown as before, offering
@@ -781,6 +821,30 @@ def _stub_call(context: _Context, name: Optional[str], subject: Optional[str], f
                            f"{'.'.join(chain[0])} is not proved to use the default Manager (it or a base declares a manager "
                            "or comes from a package)", "synthetic", "jedi", None, None))
     return _unknown_stub(context, raw, runtime)
+
+
+def _stub_fallback(context: _Context, raw: str, method: str):
+    """What a `_BaseQuerySet` call is when no rule proves more: unknown, offering the QuerySet's own method."""
+    guess = f"{QUERYSET}.{method}"
+    return _unknown_stub(context, raw, guess if method in QUERYSET_METHODS and _runtime_known(context, guess) else None)
+
+
+def _related_stub_call(context: _Context, name: Optional[str], subject: Optional[str], owner_class: Optional[str], raw: str,
+                       base=None):
+    """Rule 4 for a call whose raw answer is a class only Jedi's plugin stub has (a related manager, or the queryset a
+    many-to-many accessor is typed as): the related manager rule's answer, else `base`, what certification gives a
+    stub-only call, with the rule's note when it reached a relation."""
+    from contextcloud import relatedmanagers
+    base = base or _unknown_stub(context, raw, None)
+    found = relatedmanagers.answer(context, name, subject, owner_class, None, "unknown")
+    if found is None:
+        return base
+    if found[0] == "unknown":
+        values = list(base[1])
+        values[4] = f"{values[4]}; {found[1][4]}"
+        values[3] = found[1][3] if json.loads(found[1][3]) else values[3]
+        return base[0], tuple(values)
+    return found
 
 
 def _stub_function(context: _Context, raw: str):

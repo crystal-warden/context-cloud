@@ -65,6 +65,8 @@ The `[mcp]` extra installs the MCP library needed for `contextcloud serve-mcp`. 
 
 The default index path is `./.contextcloud/index.sqlite`. Pass `--index PATH` or set `CONTEXTCLOUD_INDEX` to use another path. Add `--long` for full dotted names, columns, and complete witnesses. Add `--json` for machine readable output documented in [docs/cli-json.md](docs/cli-json.md).
 
+Only `index` writes the index file. Every command that reads it (`status`, `calls`, `reaches`, `contracts`, `between`, `outline`, `why` and `unknowns`) leaves its bytes, size and modified time as they were and creates no `-wal` or `-shm` beside it, so the file may sit on a read only mount. An index made by an older version is brought up to date in a copy in memory, never in the file.
+
 ## Editor live path
 
 An optional LSP proxy sits between an editor and any Python language server to keep the working tier current from unsaved buffers.
@@ -83,7 +85,7 @@ The proxy copies JSON RPC messages byte for byte in both directions. Document op
 contextcloud serve-mcp --index ./.contextcloud/index.sqlite
 ```
 
-It serves read tools (`context`, `where`, `search`, `on_path`, `reaches`, `between`, `outline`, `witness`, `counter_witness`, `contested`, `model_audit`) and update tools (`save`, `buffer`). A resident process keeps the call graph in memory and reloads it automatically when the SQLite file changes.
+It serves read tools (`context`, `where`, `search`, `on_path`, `reaches`, `between`, `outline`, `witness`, `counter_witness`, `contested`, `model_audit`) and update tools (`save`, `buffer`). A resident process keeps the call graph in memory and reloads it automatically when the SQLite file changes. The read tools answer from a private copy and do not write the index. Only `save`, `buffer`, `--build` and a model audit that records verdicts open the index itself and write it.
 
 ## Documentation
 

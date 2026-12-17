@@ -50,6 +50,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from contextcloud import sourcetext
 from contextcloud.escape_kinds import OBJECT_PROTOCOLS, callee_object_kind, patch_target
 
 VERSION = 5
@@ -3976,7 +3977,7 @@ def _facts_for(db: sqlite3.Connection, root: Path, tier: str,
                     continue
             else:
                 try:
-                    data = (root / file).read_bytes()
+                    data = sourcetext.data(root / file)
                 except OSError:
                     skipped[file] = "not readable"
                     continue
@@ -3986,8 +3987,10 @@ def _facts_for(db: sqlite3.Connection, root: Path, tier: str,
                 continue
             facts = extract(text, file, module)
             if facts is None and python and own != "working":
-                retry.append((file, module, sha))
-                continue
+                # The project's interpreter reads the file from the disk, so it cannot read proposed text.
+                if sourcetext.held(root / file) is None:
+                    retry.append((file, module, sha))
+                    continue
             spine.write_facts(db, file, own, sha, VERSION, module, facts)
         if facts is None:
             skipped[file] = "not parsed by this interpreter"

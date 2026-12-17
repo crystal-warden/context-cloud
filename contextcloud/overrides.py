@@ -24,14 +24,22 @@ Square.lent`, `types.MethodType(Square.bound, circle)`), read through `cls` or `
 the repository that does not hand it back (or a wrapper calling it with the wrapper's own arguments), or a method of a
 class whose instances have `__class__` assigned; a metaclass's `cls` is a class made with it, unknown when another class
 binds the name. Not followed: a class held in another name (`klass = Square; klass.report(circle)`, `type(obj).report`,
-`getattr(Square, name)`, `vars(Square)`), `__class__` assigned through an object of unknown class, and a class made at
-run time (`type("Sub", (Square,), {...})`).
+`getattr(Square, name)`, `vars(Square)`), and `__class__` assigned through an object of unknown class.
+
+Three things the class statements do not show are read from the `flows` rows of classfacts.py. A class made by
+`type(name, bases, namespace)` is held as below its bases, binding the names a literal namespace lists and any name
+otherwise (dynamicclasses.py). A class whose metaclass is not shown to leave the namespace alone and call no method has
+no proved `self` (metaclasses.py). A model has the names Django writes onto it as it is built (`get_<field>_display`,
+`get_next_by_<field>`, a reverse accessor, `get_absolute_url`), which `runs` answers as another definition
+(djangoinstalls.py).
 """
 from __future__ import annotations
 
 import builtins
 import re
 from typing import Dict, Iterable, List, Optional, Set, Tuple
+
+from contextcloud import djangoinstalls, dynamicclasses, metaclasses
 
 # Decorators that hand the method itself to Python's attribute machinery (or wrap it and call it with the same arguments),
 # so the first parameter stays the object or class the method was looked up on.
@@ -56,14 +64,18 @@ class Overrides:
     def __init__(self, classes: Set[str], bases: Iterable[Tuple[str, str, int, int]], opaque: Set[str], hidden: Set[str],
                  members: Dict[str, Set[str]], any_member: Set[str],
                  class_reads: Iterable[Tuple[str, str, str, int]], decorators: Dict[str, List[Tuple[Optional[str], bool]]],
-                 aliases: Dict[str, Set[str]], class_writes: List[Tuple[str, str]]):
+                 aliases: Dict[str, Set[str]], class_writes: List[Tuple[str, str]], facts=None, reader=None,
+                 module_of: Optional[Dict[str, str]] = None, env=None):
         """`bases`: (class, base, line, col) for each base followed; `opaque`: the repository's classes with a base that
         is not; `hidden`: those of them that may be below any class; `members`: the names each repository class binds
         itself (its methods, class-level names, attributes written through the class); `any_member`: classes written
         through a computed name; `class_reads`: (name, attribute, file, line) for each `Name.attribute` read in the
         repository; `decorators`: each method's decorators, as (resolved or None, whether it hands the method back called
         with the same arguments); `aliases`: the class-level names each method is bound to besides its own;
-        `class_writes`: (site, class) for each assignment to `__class__` of an instance of that class or one below it."""
+        `class_writes`: (site, class) for each assignment to `__class__` of an instance of that class or one below it;
+        `facts`: the classfacts.ClassFacts rows (classes made by `type()`, metaclasses, model fields); `reader`, `module_of`
+        and `env` read the names in them as the repository and the environment bind them."""
+        self.facts, self.reader, self.module_of, self.env = facts, reader, module_of or {}, env
         self.classes, self.opaque, self.hidden = classes, opaque, hidden
         self.members, self.any_member = members, any_member
         self.decorators, self.aliases = decorators, aliases
@@ -173,6 +185,10 @@ class Overrides:
             return UNSURE
         if after is None and any("__getattribute__" in self.members.get(c, ()) for c in order if c in self.classes):
             return UNSURE         # an instance's own lookup; `super()` looks up through the super object, not this
+        if owner == "builtins.object" and all(c in self.classes for c in order):
+            # Every class ends in `object`, and an order made only of the repository's classes names none of the classes
+            # that bind the name before it, so the walk can say who runs it (a mixin with no base, a class below it).
+            order = order + [owner]
         if after is not None:
             if after not in order:
                 return UNSURE
@@ -183,6 +199,8 @@ class Overrides:
         # before the definition among the bases not read (`class D(C, Other)` with `Other` below the same outside class).
         beyond = owner not in self.classes and owner not in order
         for at, c in enumerate(order):
+            if c in self.classes and djangoinstalls.writes(self, c, name):
+                return djangoinstalls.INSTALLED + c
             if c == owner:
                 return owner
             if c in self.classes:
@@ -215,7 +233,7 @@ class Overrides:
 
     def _hidden_reason(self, name: str, owner: str) -> Optional[str]:
         found = self.hidden_below(name, owner)
-        return f"{found}, whose bases are not all known, binds {name}" if found else None
+        return f"{found}, whose bases are not all known, binds {name}" if found else dynamicclasses.reason(self, name, owner)
 
     def below(self, cls: str) -> List[str]:
         return [cls] + sorted(self.descendants(cls))
@@ -231,6 +249,8 @@ class Overrides:
         for cls in self.below(start):
             ran = self.runs(cls, name, owner, after, seen_by_jedi)
             if ran != owner and not (definite and ran == UNSURE):
+                if ran.startswith(djangoinstalls.INSTALLED):
+                    return djangoinstalls.reason(self, ran[len(djangoinstalls.INSTALLED):], name)
                 return (f"{cls} runs {ran}.{name}" if ran != UNSURE else
                         f"which {name} {cls} runs cannot be read from the repository")
         return None
@@ -262,7 +282,8 @@ class Overrides:
         """The repository's classes that bind `name` themselves (a method, a class-level name, an attribute written
         through the class), or any name (written through a computed name), sorted."""
         return self._memo("binders", name, lambda: sorted(
-            c for c in self.classes if name in self.members.get(c, ()) or c in self.any_member))
+            c for c in self.classes if name in self.members.get(c, ()) or c in self.any_member
+            or djangoinstalls.writes(self, c, name)))
 
     def through_escaped(self, method: str, target: str) -> Optional[str]:
         """Why a call of `target` through the first parameter of `method` may run something else when that parameter may
@@ -351,6 +372,9 @@ class Overrides:
             binds = sorted(c for c in self.classes if name in self.members.get(c, ()) and c not in related)
             if binds:
                 return True, f"{cls} is a metaclass, and a class made with it runs its own {name}, as {binds[0]} binds it"
+        unproved = metaclasses.unproved(self, cls)
+        if unproved:
+            return True, f"self in {method} is not shown to be an instance of {cls}, since {unproved}"
         if self.escapes(method) or not self.reached(cls, owner):
             return False, None
         return True, self._hidden_reason(name, owner) or self._differs(cls, name, owner, None, cls)
@@ -366,6 +390,9 @@ class Overrides:
             match = EXPLICIT_SUPER.match(callee_text)
             if not match or match.group(1) != cls.rsplit(".", 1)[-1] or (first and match.group(2) != first.rsplit(".", 1)[-1]):
                 return None
+        unproved = metaclasses.unproved(self, cls)
+        if unproved:
+            return f"self in {method} is not shown to be an instance of {cls}, since {unproved}"
         if not self.reached(cls, owner):
             return None
         return self._hidden_reason(name, owner) or self._differs(cls, name, owner, cls, cls)
@@ -377,6 +404,8 @@ class Overrides:
         order = self.mro(cls)
         if order is None:
             return True                 # the walk answers unsure
+        if owner == "builtins.object":
+            return True                 # every class ends in object, a mixin with no base included
         if owner in order:
             return True
         return owner not in self.classes and any(c not in self.classes for c in order[1:])

@@ -1,0 +1,228 @@
+{
+ "g1_getter_ns_init": {
+  "call": "self.get_object().label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass BaseView:\n    def get_object(self):\n        return Alpha()\n\n    def render(self):\n        return self.get_object().label()\n\n\nimport argparse\n\n\ndef swap(v):\n    argparse.Namespace.__init__(v, get_object=Beta)\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "g2_getter_unbound": {
+  "call": "self.get_object().label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass BaseView:\n    def get_object(self):\n        return Alpha()\n\n    def render(self):\n        return self.get_object().label()\n\n\nclass Other:\n    def get_object(self):\n        return Beta()\n\n\ndef go():\n    return BaseView.render(Other())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "g3_getter_update_wrapper": {
+  "call": "self.get_object().label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass BaseView:\n    def get_object(self):\n        return Alpha()\n\n    def render(self):\n        return self.get_object().label()\n\n\nimport functools\n\n\nclass Src:\n    get_object = Beta\n\n\ndef swap(v):\n    functools.update_wrapper(v, Src)\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "g5_getter_meta_ns": {
+  "call": "self.get_object().label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Meta(type):\n    def __new__(mcs, name, bases, ns):\n        if name == 'Child':\n            ns['get_object'] = lambda self: Beta()\n        return super().__new__(mcs, name, bases, ns)\n\n\nclass BaseView(metaclass=Meta):\n    def get_object(self):\n        return Alpha()\n\n    def render(self):\n        return self.get_object().label()\n\n\nclass Child(BaseView):\n    pass\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "v3_setattr_module_class": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "import patch  # noqa\nfrom models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n",
+   "patch.py": "import models\n\nsetattr(models, 'Alpha', models.Beta)\n"
+  }
+ },
+ "v3b_setattr_main_class": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\ndef rebind():\n    import main\n    setattr(main, 'Alpha', Beta)\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x10_deepcopy_memo": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nimport copy\n\n\ndef clone(h):\n    return copy.deepcopy(h, {id(h.pet): Beta()})\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x11_setattr_starred": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\ndef swap(h):\n    setattr(h, *('pet', Beta()))\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x11b_setattr_starred_all": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\ndef swap(h):\n    args = (h, 'pet', Beta())\n    setattr(*args)\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x12_type_sub_desc": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Desc:\n    def __get__(self, obj, owner=None):\n        return Beta()\n\n    def __set__(self, obj, value):\n        pass\n\n\ndef make():\n    return type('Sub', (Holder,), {'pet': Desc()})\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x15_dataclass_replace": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nimport dataclasses\n\n\n@dataclasses.dataclass\nclass Holder:\n    pet: Alpha\n\n    def run(self):\n        return self.pet.label()\n\n\ndef make():\n    return dataclasses.replace(Holder(Alpha()), pet=Beta())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x16_namedtuple": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nimport typing\n\n\nclass Holder(typing.NamedTuple):\n    pet: Alpha\n\n    def run(self):\n        return self.pet.label()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x18_unbound_alias": {
+  "call": "pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        pet = self.pet\n        return pet.label()\n\n\nclass Other:\n    pet = Beta()\n\n\ndef go():\n    return Holder.run(Other())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x19_slots_classattr": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    __slots__ = ('pet',)\n\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Other:\n    pet = Beta()\n\n\ndef go():\n    return Holder.run(Other())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x1_namespace_init": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nimport argparse\n\n\ndef swap(h):\n    argparse.Namespace.__init__(h, pet=Beta())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x2_update_wrapper": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nimport functools\n\n\nclass Src:\n    pet = Beta()\n\n\ndef swap(h):\n    functools.update_wrapper(h, Src)\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x2b_wraps": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nimport functools\nimport argparse\n\n\ndef swap(h):\n    return functools.wraps(argparse.Namespace(pet=Beta()))(h)\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x3_argparse_ns": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nimport argparse\n\n\ndef swap(h):\n    p = argparse.ArgumentParser()\n    p.add_argument('--pet', action='store_const', const=Beta())\n    p.parse_args(['--pet'], namespace=h)\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x4_unbound_classattr": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Other:\n    pet = Beta()\n\n\ndef go():\n    return Holder.run(Other())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x4b_unbound_ns": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nimport argparse\n\n\ndef go():\n    return Holder.run(argparse.Namespace(pet=Beta()))\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x5_data_descriptor": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Desc:\n    def __get__(self, obj, owner=None):\n        return Beta()\n\n    def __set__(self, obj, value):\n        pass\n\n\nclass Holder:\n    pet = Desc()\n\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x6_del_classattr": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    pet = Beta()\n\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n    def reset(self):\n        del self.pet\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x7_dataclass_init": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nfrom dataclasses import dataclass, field\n\n\n@dataclass\nclass Holder:\n    pet: Alpha = field(default_factory=Alpha)\n\n    def run(self):\n        return self.pet.label()\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x8_meta_new_ns": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Meta(type):\n    def __new__(mcs, name, bases, ns):\n        if name == 'Sub':\n            ns['pet'] = Beta()\n        return super().__new__(mcs, name, bases, ns)\n\n\nclass Holder(metaclass=Meta):\n    pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Sub(Holder):\n    pass\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x8b_prepare": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Meta(type):\n    @classmethod\n    def __prepare__(mcs, name, bases, **kw):\n        return {'pet': Beta()} if name == 'Sub' else {}\n\n\nclass Holder(metaclass=Meta):\n    pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Sub(Holder):\n    pass\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "x9_classattr_only": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\ndef go():\n    return Holder.run(type('X', (), {'pet': Beta()})())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "y1_param_annot_other": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nclass Other:\n    pet = Beta()\n\n\ndef show(h: Holder):\n    return h.pet.label()\n\n\ndef go():\n    return show(Other())\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ },
+ "z2_project_reexport_os_sys": {
+  "call": "self.pet.label",
+  "file": "main.py",
+  "files": {
+   "helpers.py": "import os\n\nSEP = os.sep\n",
+   "main.py": "from models import Alpha, AlphaChild, Beta\n\n\nclass Holder:\n    def __init__(self):\n        self.pet = Alpha()\n\n    def run(self):\n        return self.pet.label()\n\n\nimport helpers\n\n\ndef swap(h):\n    helpers.os.sys.modules['builtins'].exec('h.pet = Beta()', {'h': h, 'Beta': Beta})\n",
+   "models.py": "class Alpha:\n    def label(self):\n        return 'alpha'\n\n    def only_alpha(self):\n        return 'a'\n\n\nclass Beta:\n    def label(self):\n        return 'beta'\n\n\nclass AlphaChild(Alpha):\n    pass\n"
+  }
+ }
+}

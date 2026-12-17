@@ -37,9 +37,13 @@ import warnings
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-VERSION = 6
+VERSION = 10
 UNSURE = "?"
 SKIPPED_PARTS = {"__pycache__", "site-packages", "dist-packages", "test", "tests", "idle_test", "lib-dynload"}
+# `test` is the standard library's own test suite, which no program imports, but a package of site-packages may hold a
+# `test` package that programs do import (`django.test`). Its classes are read apart (`EnvClasses.extra`) and only the
+# questions about a class's metaclass (metaclasses.py) look there, so the rules that read `classes` see what they saw.
+SITE_IMPORTED_PARTS = {"test"}
 MAX_BYTES = 3_000_000
 EXPRESSION = "*"            # a base that is an expression: the class may be below any class
 
@@ -72,8 +76,13 @@ class EnvClasses:
     of the bases read (`"?name"` for one that was lost) and `names` what the class body binds."""
 
     def __init__(self, classes: Dict[str, tuple], origins: Dict[str, str], version: str = "",
-                 imports: Optional[Dict[str, Iterable[str]]] = None) -> None:
+                 imports: Optional[Dict[str, Iterable[str]]] = None, metas: Optional[Dict[str, str]] = None,
+                 extra: Optional[Dict[str, tuple]] = None) -> None:
         self.classes = classes
+        # the classes of a package's own `test` modules, and those of the rest whose bases name a class in one (`class
+        # WebTest(TestCase)` after `from django.test import TestCase`), as read with those modules: for metaclasses only
+        self.extra = dict(extra or {})
+        self.metas = dict(metas or {})      # class -> its metaclass as the module that holds it binds the name (`?...` if lost)
         self.origins = origins              # top-level module -> where it is from ("Python 3.12 standard library", "requests 2.3")
         self.version = version
         self.imports: Optional[Dict[str, Set[str]]] = (
@@ -128,6 +137,30 @@ class EnvClasses:
     def lost(self, cls: str) -> bool:
         entry = self.classes.get(cls)
         return bool(entry and any(b.startswith("?") for b in entry[0]))
+
+    def reach(self, cls: str) -> Optional[List[str]]:
+        """`cls` and every class above it, read from the sources, the packages' own `test` modules included (`extra`), or
+        None when a base is lost or an expression, or a class that is not a builtin was not read. For the questions about a
+        metaclass, which are asked of classes a program imports from anywhere."""
+        found: List[str] = []
+        todo = [cls]
+        while todo:
+            c = todo.pop()
+            if c in found:
+                continue
+            found.append(c)
+            if c.startswith("builtins."):
+                continue
+            entry = self.extra.get(c) or self.classes.get(c)
+            if entry is None or not self._kept(c) or entry[2] or any(b.startswith("?") for b in entry[0]):
+                return None
+            todo.extend(entry[0] or ["builtins.object"])
+        return found
+
+    def own_names(self, cls: str) -> Set[str]:
+        """What `cls` binds itself, as `names` for a class of `classes` and from `extra` for a test module's."""
+        entry = self.extra.get(cls)
+        return set(entry[1]) if entry is not None else self.names(cls)
 
     def _kept(self, cls: str) -> bool:
         return cls.split(".", 1)[0] not in self.shadowed
@@ -276,7 +309,7 @@ class EnvClasses:
 
 # --------------------------------------------------------------------------------------------------- the scan
 class _Module:
-    __slots__ = ("name", "package", "names", "stars", "classes", "decorators", "deco_aliases", "imported_tops")
+    __slots__ = ("name", "package", "names", "stars", "classes", "decorators", "deco_aliases", "imported_tops", "metas", "weak")
 
     def __init__(self, name: str, package: str) -> None:
         self.name, self.package = name, package
@@ -286,6 +319,8 @@ class _Module:
         self.decorators: Dict[str, tuple] = {}     # qualified fn -> (direct, factory, added_attrs)
         self.deco_aliases: Dict[str, Tuple[str, bool]] = {}  # local name -> (target dotted, was_called)
         self.imported_tops: Set[str] = set()       # top-level modules imported anywhere in this file
+        self.metas: Dict[str, str] = {}            # qualified class -> its `metaclass=` as written (`?` when not a name)
+        self.weak = False                          # a package's own `test` module (SITE_IMPORTED_PARTS)
 
 
 def _binds(body: List[ast.stmt], into: Set[str]) -> None:
@@ -501,6 +536,9 @@ def _walk_module(mod: _Module, tree: ast.Module) -> None:
                 names: Set[str] = set()
                 _binds(node.body, names)
                 mod.classes[qualified] = (bases, sorted(names), expression, pending)
+                for keyword in node.keywords:
+                    if keyword.arg == "metaclass":
+                        mod.metas[qualified] = _dotted(keyword.value) or UNSURE
                 visit(node.body, qualified + ".", False)
             elif isinstance(node, ast.FunctionDef):
                 if any((_dotted(d) or "").rsplit(".", 1)[-1] == "overload" for d in node.decorator_list):
@@ -552,10 +590,10 @@ def _walk_module(mod: _Module, tree: ast.Module) -> None:
     visit(tree.body, f"{mod.name}.", True)
 
 
-def _module_name(root: Path, path: Path) -> Optional[Tuple[str, str]]:
+def _module_name(root: Path, path: Path, skipped=SKIPPED_PARTS) -> Optional[Tuple[str, str]]:
     rel = path.relative_to(root).with_suffix("")
     parts = list(rel.parts)
-    if any(p in SKIPPED_PARTS or not (p.isidentifier()) for p in parts):
+    if any(p in skipped or not (p.isidentifier()) for p in parts):
         return None
     package = parts[:-1] if parts[-1] != "__init__" else parts[:-1]
     if parts[-1] == "__init__":
@@ -588,25 +626,34 @@ def scan(site_dirs: Iterable[str], stdlib_dirs: Iterable[str], python_version: s
             if str(root.resolve()) in seen_dirs or not root.is_dir():
                 continue
             seen_dirs.add(str(root.resolve()))
+            skipped = SKIPPED_PARTS if kind == "stdlib" else SKIPPED_PARTS - SITE_IMPORTED_PARTS
             for base, dirs, files in os.walk(root):
-                dirs[:] = sorted(d for d in dirs if d not in SKIPPED_PARTS and not d.endswith((".dist-info", ".egg-info"))
+                dirs[:] = sorted(d for d in dirs if d not in skipped and not d.endswith((".dist-info", ".egg-info"))
                                  and (d.isidentifier()))
                 for name in sorted(files):
                     if not name.endswith(".py"):
                         continue
                     path = Path(base, name)
-                    found = _module_name(root, path)
+                    found = _module_name(root, path, skipped)
                     if found is None or found[0] in modules:
                         continue            # the first on the path wins, as for an import
                     tree = _parse(path)
                     if tree is None:
                         continue
                     mod = _Module(*found)
+                    mod.weak = bool(SITE_IMPORTED_PARTS & set(found[0].split(".")))
                     _walk_module(mod, tree)
                     modules[mod.name] = mod
                     top = mod.name.split(".", 1)[0]
                     origins.setdefault(top, f"Python {python_version}'s standard library" if kind == "stdlib" else top)
-    return _resolve(modules, origins, python_version)
+    env = _resolve({name: m for name, m in modules.items() if not m.weak}, origins, python_version)
+    if any(m.weak for m in modules.values()):
+        # the weak modules' classes are resolved with every module read, the rest as they were without them
+        every = _resolve(modules, origins, python_version)
+        env.extra = {c: entry for c, entry in every.classes.items()
+                     if c not in env.classes or entry[0] != env.classes[c][0]}
+        env.metas.update({c: meta for c, meta in every.metas.items() if c in env.extra})
+    return env
 
 
 # The names `typing` gives to classes (`typing.MutableMapping[str, str]` as a base is `collections.abc.MutableMapping`).
@@ -653,39 +700,44 @@ def _resolve(modules: Dict[str, _Module], origins: Dict[str, str], version: str)
             return None
         return dotted if parts[0] not in {m.split(".", 1)[0] for m in modules} else None
 
+    def resolve_text(qualified: str, module: _Module, text: str) -> str:
+        """The class a base (or metaclass) written `text` in the class `qualified` stands for, or `?text` when it is lost."""
+        head, _, tail = text.partition(".")
+        found: Optional[str] = None
+        # a class nested in the one being defined, or in an enclosing class, or the module's own
+        scope = qualified.rsplit(".", 1)[0]
+        while scope and found is None:
+            candidate = f"{scope}.{head}"
+            if candidate in all_classes and (candidate != qualified):
+                found = lookup(f"{candidate}.{tail}" if tail else candidate)
+            scope = scope.rsplit(".", 1)[0] if "." in scope and scope != module.name else ""
+        if found is None and head in module.names:
+            found = lookup(".".join([module.names[head], *([tail] if tail else [])]))
+        if found is None:
+            for star in module.stars:
+                if star in modules:
+                    found = lookup(f"{star}.{text}")
+                    if found:
+                        break
+        if found is None and not tail and hasattr(builtins, head) and head not in module.names:
+            found = f"builtins.{head}"
+        if found is None and text in ("TypedDict", "typing.TypedDict", "NamedTuple", "typing.NamedTuple"):
+            found = "builtins.dict" if text.endswith("TypedDict") else "builtins.tuple"
+        if found is None and tail and head in module.names:
+            found = lookup(f"{module.names[head]}.{tail}")
+        if found is None:
+            alias = TYPING_ALIASES.get(".".join([module.names.get(head, head), *([tail] if tail else [])]))
+            if alias:
+                found = alias if alias.startswith("builtins.") else lookup(alias)
+        return found if found else f"?{text}"
+
     resolved_bases: Dict[str, List[str]] = {}
     for qualified, (module, (raw, _names, _expression, _pending)) in all_classes.items():
-        resolved: List[str] = []
-        for text in raw:
-            head, _, tail = text.partition(".")
-            found: Optional[str] = None
-            # a class nested in the one being defined, or in an enclosing class, or the module's own
-            scope = qualified.rsplit(".", 1)[0]
-            while scope and found is None:
-                candidate = f"{scope}.{head}"
-                if candidate in all_classes and (candidate != qualified):
-                    found = lookup(f"{candidate}.{tail}" if tail else candidate)
-                scope = scope.rsplit(".", 1)[0] if "." in scope and scope != module.name else ""
-            if found is None and head in module.names:
-                found = lookup(".".join([module.names[head], *([tail] if tail else [])]))
-            if found is None:
-                for star in module.stars:
-                    if star in modules:
-                        found = lookup(f"{star}.{text}")
-                        if found:
-                            break
-            if found is None and not tail and hasattr(builtins, head) and head not in module.names:
-                found = f"builtins.{head}"
-            if found is None and text in ("TypedDict", "typing.TypedDict", "NamedTuple", "typing.NamedTuple"):
-                found = "builtins.dict" if text.endswith("TypedDict") else "builtins.tuple"
-            if found is None and tail and head in module.names:
-                found = lookup(f"{module.names[head]}.{tail}")
-            if found is None:
-                alias = TYPING_ALIASES.get(".".join([module.names.get(head, head), *([tail] if tail else [])]))
-                if alias:
-                    found = alias if alias.startswith("builtins.") else lookup(alias)
-            resolved.append(found if found else f"?{text}")
-        resolved_bases[qualified] = resolved
+        resolved_bases[qualified] = [resolve_text(qualified, module, text) for text in raw]
+    metas: Dict[str, str] = {}
+    for module in modules.values():
+        for qualified, text in module.metas.items():
+            metas[qualified] = text if text == UNSURE else resolve_text(qualified, module, text)
 
     def lookup_decorator(dotted: str, is_call: bool, depth: int = 0) -> Optional[Set[str]]:
         if depth > 8:
@@ -773,7 +825,7 @@ def _resolve(modules: Dict[str, _Module], origins: Dict[str, str], version: str)
     for module in modules.values():
         top = module.name.split(".", 1)[0]
         imports_map.setdefault(top, set()).update(module.imported_tops - {top})
-    return EnvClasses(classes, origins, version, imports={k: sorted(v) for k, v in imports_map.items()})
+    return EnvClasses(classes, origins, version, imports={k: sorted(v) for k, v in imports_map.items()}, metas=metas)
 
 
 # ---------------------------------------------------------------------------------------------------- the cache
@@ -782,12 +834,15 @@ def _to_json(env: EnvClasses) -> dict:
                   "classes": {c: [b, n, int(e)] for c, (b, n, e) in env.classes.items()}}
     if env.imports is not None:
         data["imports"] = {k: sorted(v) for k, v in env.imports.items()}
+    data["metas"] = env.metas
+    data["extra"] = {c: [b, n, int(e)] for c, (b, n, e) in env.extra.items()}
     return data
 
 
 def _from_json(data: dict) -> EnvClasses:
     return EnvClasses({c: (b, n, bool(e)) for c, (b, n, e) in data["classes"].items()}, data["origins"], data["python"],
-                      imports=data.get("imports"))
+                      imports=data.get("imports"), metas=data.get("metas"),
+                      extra={c: (b, n, bool(e)) for c, (b, n, e) in data.get("extra", {}).items()})
 
 
 _LOADED: Dict[str, EnvClasses] = {}

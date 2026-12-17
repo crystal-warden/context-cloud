@@ -404,6 +404,18 @@ class Worker:
                 return None, "in a folder the map does not read"
         return rel, ""
 
+    def template_file_of(self, uri: str) -> Optional[str]:
+        """The workspace path of a saved template file under a folder the template pass searched, or None."""
+        parsed = urlparse(uri)
+        if parsed.scheme != "file":
+            return None
+        try:
+            rel = Path(unquote(parsed.path)).relative_to(self.root).as_posix()
+        except ValueError:
+            return None
+        from contextcloud import djangoregistered
+        return rel if djangoregistered.is_template_file(self.fast_store.db, rel) else None
+
     # -- messages, on the reading thread
     def handle(self, body: bytes, from_server: bool = False) -> None:
         try:
@@ -435,6 +447,12 @@ class Worker:
         if not uri or not method.startswith("textDocument/did"):
             return
         file, why = self.file_of(uri)
+        if file is None and method == "textDocument/didSave":
+            template = self.template_file_of(uri)
+            if template is not None:
+                # not code to index: the save makes the saved tier certify again, and the template pass reads the new text
+                self.enqueue("save", template)
+                return
         if file is None:
             # The URI itself is not written: a path outside the workspace has no place in its index.
             self.log(self.fast_store, "", document.get("version"), "refused", why)

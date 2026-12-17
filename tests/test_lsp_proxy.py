@@ -128,3 +128,20 @@ def test_the_worker_reads_the_encoding_only_from_the_servers_result(tmp_path):
         assert worker.encoding == "utf-32"          # the first result decides; nothing later changes it
     finally:
         worker.stop()
+
+
+def test_a_saved_template_file_is_known_only_under_a_folder_the_template_pass_searched(tmp_path):
+    root = tmp_path / "ws"
+    (root / "templates").mkdir(parents=True)
+    (root / "docs").mkdir()
+    worker = Worker(root, tmp_path / "index.sqlite")
+    try:
+        uri = f"file://{root}/templates/page.html"
+        assert worker.template_file_of(uri) is None                    # nothing searched yet
+        worker.fast_store.db.execute("INSERT OR REPLACE INTO meta VALUES ('template_folders', '[\"templates\"]')")
+        assert worker.template_file_of(uri) == "templates/page.html"
+        assert worker.template_file_of(f"file://{root}/docs/page.html") is None
+        assert worker.template_file_of(f"file://{tmp_path}/templates/page.html") is None
+        assert worker.template_file_of("untitled:Untitled-1") is None
+    finally:
+        worker.stop()

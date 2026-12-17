@@ -164,20 +164,44 @@ def between(db, graph: Dict, a: str, b: str, repo: Optional[str] = None, cap: Op
                             "certainty": _RESOLUTION.get(resolution, "unknown"), "file": file, "line": line})
         return out
 
+    def named_by_django(src: str, dst: str) -> List[Dict]:
+        """The `include` and INSTALLED_APPS strings (urlconf.py) written under `src` that name something under `dst`."""
+        from contextcloud import urlconf
+        return [{"referrer": files[e["file"]], "kind": e["kind"], "names": e["names"], "file": e["file"], "line": e["line"]}
+                for e in urlconf.string_entries(db) if under(files.get(e["file"]), src) and under(e["names"], dst)]
+
     def shape(items: List[Dict]) -> Dict:
         count = Counter(i["certainty"] for i in items)
         shown = items if cap is None else items[:cap]
         return {"counts": {"total": len(items), **{k: count[k] for k in RANK}}, "shown": len(shown),
                 "truncated": len(shown) < len(items), "edges": shown}
 
+    def strings(items: List[Dict]) -> Dict:
+        """The same list shape as `shape`, without certainty: a string in the text is there or it is not."""
+        shown = items if cap is None else items[:cap]
+        return {"counts": {"total": len(items)}, "shown": len(shown), "truncated": len(shown) < len(items), "edges": shown}
+
     return {"command": "between", "a": sa, "b": sb, "cap": cap,
             "a_to_b": shape(calls(sa, sb)), "b_to_a": shape(calls(sb, sa)),
-            "imports": {"a_to_b": shape(imports(sa, sb)), "b_to_a": shape(imports(sb, sa))}}
+            "imports": {"a_to_b": shape(imports(sa, sb)), "b_to_a": shape(imports(sb, sa))},
+            "django_strings": {"a_to_b": strings(named_by_django(sa, sb)), "b_to_a": strings(named_by_django(sb, sa))}}
 
 
-def outline(db, x: str, repo: Optional[str] = None, cap: Optional[int] = CAP) -> Dict:
+def _migrations_folder(file: str) -> bool:
+    return "migrations" in PurePosixPath(file).parts[:-1]
+
+
+def outline(db, x: str, repo: Optional[str] = None, cap: Optional[int] = CAP, fold_migrations: bool = False) -> Dict:
     """What a module, package or file defines: name, kind, file and line, ordered by file then line. A package also
-    gets the count per submodule. A class or other name prefix is accepted too."""
+    gets the count per submodule. A class or other name prefix is accepted too.
+
+    Each symbol of a Django migration module (a module in a `migrations` folder that defines a `Migration` class, or
+    any module of that folder defining one when its text cannot be read) carries `migration: true`, and `migrations`
+    holds one summary per migrations package. With `fold_migrations` the migration symbols and submodules are left
+    out of the listing and the counts, unless the outline was asked for inside the migrations folder itself. A class
+    that is a Django model carries `model: true` and each field it assigns carries `field: {type, to}`, both read from
+    the module text (modelfields.py)."""
+    from contextcloud.modelfields import ModelReader
     files = modules(db)
     found, error = _scope(db, x, files, repo)
     if found is None:
@@ -197,10 +221,39 @@ def outline(db, x: str, repo: Optional[str] = None, cap: Optional[int] = CAP) ->
 
     top = [r for r in rows if r[2] != "parameter" and not local(r[1])]
     top.sort(key=lambda r: (r[0], r[3]))
+    reader = ModelReader(repo, {m: f for f, m in files.items()})
+    classes = {s for _, s, k, _ in top if k == "class"}
+    migration_files = {f for f in {r[0] for r in top}
+                       if _migrations_folder(f) and f"{files.get(f)}.Migration" in classes and reader.migration(f) is not False}
+    summaries = []
+    for package in sorted({files[f].rsplit(".", 1)[0] for f in migration_files}):
+        members = sorted(f for f in migration_files if files[f].rsplit(".", 1)[0] == package)
+        summaries.append({"package": package, "modules": len(members), "newest": files[members[-1]].rsplit(".", 1)[1],
+                          "symbols": sum(1 for r in top if r[0] in members)})
+    inside = "migrations" in name.split(".") or (only is not None and only in migration_files)
+    folded = fold_migrations and not inside
+    if folded:
+        top = [r for r in top if r[0] not in migration_files]
     shown = top if cap is None else top[:cap]
+    models = {file: reader.models(file) for file in {r[0] for r in shown}}
+    symbols = []
+    for file, symbol, kind, line in shown:
+        entry = {"name": symbol, "kind": kind, "file": file, "line": line}
+        module = files.get(file, "")
+        local_name = symbol[len(module) + 1:] if symbol.startswith(module + ".") else ""
+        owner, _, attribute = local_name.rpartition(".")
+        if kind == "class" and local_name in models[file]:
+            entry["model"] = True
+        elif kind == "variable" and owner in models[file]:
+            field = next((f for f in models[file][owner] if f.attribute == attribute and f.line == line), None)
+            if field is not None:
+                entry["field"] = {"type": field.type, "to": field.to}
+        if file in migration_files:
+            entry["migration"] = True
+        symbols.append(entry)
     result = {"command": "outline", "name": name, "kind": "file" if only else ("module" if mine else "name"), "cap": cap,
               "count": len(top), "shown": len(shown), "truncated": len(shown) < len(top),
-              "symbols": [{"name": s, "kind": k, "file": f, "line": l} for f, s, k, l in shown]}
+              "symbols": symbols, "migrations": summaries, "migrations_folded": bool(folded and summaries)}
     submodules = Counter(files.get(f, f) for f, _, _, _ in top)
     if not only and any(m != name for m in submodules):
         result["kind"] = "package"

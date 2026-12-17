@@ -1,0 +1,11 @@
+{% load shop_extras %}
+{% if user %}{{ note|clip:3 }}{% endif %}
+{% if note|argonly %}text{% endif %}
+{% for item in items %}{{ item|inloop }}{% endfor %}
+{% comment %}{{ v|commented }}{% endcomment %}
+{% verbatim %}{{ v|verbatim_only }}{% endverbatim %}
+{% banner %}
+{% include "shop/part.html" %}
+{% if user %}{% include "shop/cond.html" %}{% endif %}
+{% with a=1 %}{% inwith %}{% endwith %}
+{% custom_block %}{% inblocktag %}{% endcustom_block %}

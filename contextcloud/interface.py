@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from contextcloud import sourcetext
 from contextcloud.external import STDLIB, Dist, Environment, canonical
 from contextcloud import pyparse
 
@@ -183,7 +184,7 @@ def _module_of(rel: str, stub_suffix: bool = False) -> str:
 
 def _parse(path: Path) -> Optional[ast.Module]:
     try:
-        return pyparse.parse(path.read_text(encoding="utf-8", errors="replace"))
+        return pyparse.parse(sourcetext.text(path, "replace"))
     except (OSError, SyntaxError, ValueError):
         return None
 

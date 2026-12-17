@@ -22,6 +22,7 @@ import argparse
 import functools
 import sqlite3
 import json
+import tempfile
 import threading
 from pathlib import Path
 from typing import List
@@ -119,13 +120,93 @@ class PathService:
                     ms=round((time.perf_counter() - started) * 1000, 3))
 
 
+class ServedIndex:
+    """The index the tools answer from. Until a tool has to change it (`save`, `buffer`, a build, or a model audit that
+    records verdicts) the index file is only read: the tools answer from a private copy in a temporary directory, made
+    current there and certified there, and the index is not written, so it may be read only, shared with another reader
+    that keys on its file identity, or made by an older version. The copy is made again when the index is changed by
+    another process (its size or modified time moved). The first tool that must write opens the index itself, and from then
+    on the server reads and writes it as one process always did."""
+
+    def __init__(self, repo: Path, index: Path, parser: Parser, build: bool) -> None:
+        self.repo, self.index, self.parser = repo, index, parser
+        self.writer: Store | None = None
+        self.indexer: Indexer | None = None
+        self.copy_directory: tempfile.TemporaryDirectory | None = None
+        self.copy: Store | None = None
+        self.seen: tuple = ()
+        self.builder: ContextBuilder | None = None
+        self.paths: PathService | None = None
+        if build or not index.is_file() or not self._copy_made().files("saved"):
+            self.become_writer()
+            self.indexer.index_all()
+            self.refresh_readers()
+
+    def _copy_made(self) -> Store:
+        """The private copy, made again when the index file moved since it was copied. It is copied whole or not at all (a
+        writer committing while it is read makes the copy start again, and IndexChanging is raised when it never holds still)."""
+        if self.copy is None or Store.signature(self.index) != self.seen:
+            self._drop_copy()
+            self.copy_directory = tempfile.TemporaryDirectory(prefix="contextcloud-serve-")
+            self.copy, self.seen = Store.private_copy(self.index, Path(self.copy_directory.name))
+            self._close_readers()
+        return self.copy
+
+    def _drop_copy(self) -> None:
+        if self.copy is not None:
+            self.copy.close()
+            self.copy = None
+        if self.copy_directory is not None:
+            self.copy_directory.cleanup()
+            self.copy_directory = None
+
+    def _close_readers(self) -> None:
+        if self.builder is not None:
+            self.builder.close()
+            self.builder = None
+        if self.paths is not None:
+            self.paths.db.close()
+            self.paths = None
+
+    def become_writer(self) -> Indexer:
+        """Open the index itself, which brings it up to the schema the code expects. Called by the first tool that writes."""
+        if self.writer is None:
+            self.index.parent.mkdir(parents=True, exist_ok=True)
+            self.writer = Store(self.index)
+            self.indexer = Indexer(self.repo, self.writer, self.parser)
+            self._drop_copy()
+            self._close_readers()
+        return self.indexer
+
+    @property
+    def store(self) -> Store:
+        return self.writer if self.writer is not None else self._copy_made()
+
+    @property
+    def file(self) -> Path:
+        self.store
+        return self.index if self.writer is not None else Path(self.copy_directory.name) / "index.sqlite"
+
+    def get_builder(self) -> ContextBuilder:
+        store = self.store                      # makes the copy again first when the index moved
+        if self.builder is None:
+            self.builder = ContextBuilder(self.file, self.repo, self.parser, witness_db=store.db)
+        return self.builder
+
+    def get_paths(self) -> PathService:
+        self.store
+        if self.paths is None:
+            self.paths = PathService(self.file)
+        return self.paths
+
+    def refresh_readers(self) -> None:
+        """A builder reads spans and text through caches; after a change it starts over."""
+        self._close_readers()
+
+
 def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
     parser = Parser()
-    store = Store(index)
-    indexer = Indexer(repo, store, parser)
-    if build or not store.files("saved"):
-        indexer.index_all()
-    state = {"builder": ContextBuilder(index, repo, parser, witness_db=store.db)}
+    served = ServedIndex(repo, index, parser, build)
     lock = threading.Lock()
 
     def serialized(tool):
@@ -136,11 +217,8 @@ def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
                 return tool(*args, **kwargs)
         return run
 
-    def fresh() -> ContextBuilder:
-        """A builder reads spans and text through caches; after a change it starts over."""
-        state["builder"].close()
-        state["builder"] = ContextBuilder(index, repo, parser, witness_db=store.db)
-        return state["builder"]
+    def fresh() -> None:
+        served.refresh_readers()
 
     server = MCPServer(
         name="context-cloud",
@@ -159,7 +237,7 @@ def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
     @serialized
     def context(focus: str, budget: int = 4000, tier: str = "saved", witness: bool = False) -> str:
         try:
-            return state["builder"].pack(focus, budget, tier, witness).render()
+            return served.get_builder().pack(focus, budget, tier, witness).render()
         except LookupError as error:
             return f"No pack: {error}"
 
@@ -170,7 +248,7 @@ def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
     def witness(file: str, line: int, col: int = -1, tier: str = "saved", text: bool = False) -> str:
         from contextcloud import witness as W
         try:
-            found = W.witness(store.db, tier, file, line, None if col < 0 else col)
+            found = W.witness(served.store.db, tier, file, line, None if col < 0 else col)
         except sqlite3.DatabaseError as error:
             return json.dumps({"error": str(error)})
         if found is None:
@@ -184,7 +262,7 @@ def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
     def counter_witness(file: str, line: int, col: int = -1, tier: str = "saved", text: bool = False) -> str:
         from contextcloud import witness as W
         try:
-            found = W.counter_witness(store.db, tier, file, line, None if col < 0 else col)
+            found = W.counter_witness(served.store.db, tier, file, line, None if col < 0 else col)
         except sqlite3.DatabaseError as error:
             return json.dumps({"error": str(error)})
         if found is None:
@@ -194,7 +272,7 @@ def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
     @server.tool(description="Where a symbol is defined, called, imported and read.")
     @serialized
     def where(symbol: str, tier: str = "saved") -> str:
-        return json.dumps(state["builder"].analytics.where(symbol, tier), default=str)
+        return json.dumps(served.get_builder().analytics.where(symbol, tier), default=str)
 
     @server.tool(description="Every contested call: certain to Context Cloud, a different definite target to another "
                              "engine. Each with both answers, why Context Cloud believed its own, and the file and line to "
@@ -202,7 +280,7 @@ def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
     @serialized
     def contested(file: str = "", tier: str = "saved") -> str:
         from contextcloud.edge_evidence import contests
-        return json.dumps(contests(store.db, tier, file=file or None), default=str)
+        return json.dumps(contests(served.store.db, tier, file=file or None), default=str)
 
     @server.tool(description="A language model's traced verdict at each contested call (saved tier): it agrees with "
                              "Context Cloud, agrees with the other engine, names neither, or cannot tell, with its trace "
@@ -214,23 +292,23 @@ def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
         from contextcloud.edge_evidence import contests
         from contextcloud.model_audit import audit_contests
         from contextcloud.model_client import configured
-        found = contests(store.db, "saved", file=file or None)
         client = configured() if ask else None
+        if client is not None:
+            served.become_writer()          # the verdicts are recorded in the index
+        found = contests(served.store.db, "saved", file=file or None)
         report = {"status": "off" if ask else "read", "contested": len(found)}
         if client is not None:
-            report = audit_contests(store.db, repo.resolve(), found, client, store.events)
-            store.db.commit()
+            report = audit_contests(served.store.db, repo.resolve(), found, client, served.store.events)
+            served.store.db.commit()
             fresh()
-        report["contests"] = contests(store.db, "saved", file=file or None)
+        report["contests"] = contests(served.store.db, "saved", file=file or None)
         return json.dumps(report, default=str)
 
     @server.tool(description="Find symbols whose dotted name contains the text.")
     @serialized
     def search(name: str, tier: str = "saved") -> str:
         return json.dumps([{"symbol": s, "kind": k, "file": f, "line": l}
-                           for s, k, f, l in state["builder"].search(name, tier)])
-
-    paths = PathService(index)
+                           for s, k, f, l in served.get_builder().search(name, tier)])
 
     @server.tool(description="Is any of `sources` on a call path with any of `targets` (functions, or prefixes: a class "
                              "or a module), in either direction: the strongest path's certainty (certain, likely, unknown, "
@@ -238,13 +316,13 @@ def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
                              "a graph this server keeps until the index changes.")
     @serialized
     def on_path(sources: List[str], targets: List[str], tier: str = "saved") -> str:
-        return json.dumps(paths.on_path(sources, targets, tier), default=str)
+        return json.dumps(served.get_paths().on_path(sources, targets, tier), default=str)
 
     @server.tool(description="The strongest call path from `source` to `goal` (a function, or a prefix: a class or a "
                              "module), its certainty the weakest edge on it, with every edge's evidence.")
     @serialized
     def reaches(source: str, goal: str, tier: str = "saved") -> str:
-        return json.dumps(paths.reaches(source, goal, tier), default=str)
+        return json.dumps(served.get_paths().reaches(source, goal, tier), default=str)
 
     @server.tool(description="Every call and import between two modules, packages or name prefixes (or repository file paths), "
                              "in both directions, each call certain, likely or unknown with its file and line. Counts "
@@ -253,6 +331,7 @@ def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
     @serialized
     def between(a: str, b: str, all: bool = False) -> str:
         from contextcloud import modulequery
+        paths = served.get_paths()
         flow, _ = paths.flow("saved")
         return json.dumps(modulequery.between(paths.db, flow.graph(), a, b, str(repo.resolve()),
                                               None if all else modulequery.CAP), default=str)
@@ -263,13 +342,13 @@ def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
     @serialized
     def outline(x: str, all: bool = False) -> str:
         from contextcloud import modulequery
-        return json.dumps(modulequery.outline(paths.db, x, str(repo.resolve()), None if all else modulequery.CAP),
+        return json.dumps(modulequery.outline(served.get_paths().db, x, str(repo.resolve()), None if all else modulequery.CAP),
                           default=str)
 
     @server.tool(description="Re-index files changed or deleted on disk (paths relative to the repository).")
     @serialized
     def save(changed: List[str], deleted: List[str] = []) -> str:
-        result = indexer.sync_saved(changed, deleted, note="mcp save")
+        result = served.become_writer().sync_saved(changed, deleted, note="mcp save")
         fresh()
         return json.dumps(result)
 
@@ -277,7 +356,7 @@ def build_server(repo: Path, index: Path, build: bool = False) -> MCPServer:
     @serialized
     def buffer(file: str, text: str) -> str:
         try:
-            revision = indexer.set_working(file, text)
+            revision = served.become_writer().set_working(file, text)
         except Refused as error:
             return json.dumps({"refused": file, "reason": str(error)})
         fresh()

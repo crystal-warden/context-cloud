@@ -46,6 +46,7 @@ covers and why:
 from __future__ import annotations
 
 import ast
+import functools
 from typing import Dict, Optional, Tuple
 
 _TOKENS = ("Add", "Sub", "Mult", "MatMult", "Div", "Mod", "Pow", "LShift", "RShift", "BitOr", "BitXor", "BitAnd",
@@ -213,6 +214,23 @@ def outside_allowed(dotted: str) -> bool:
     return False
 
 
+@functools.lru_cache(maxsize=None)
+def is_module_value(dotted: str) -> bool:
+    """The outside name `dotted` is a module on the running Python. A module read as a value hands out every module
+    it imports (`os.path.os`), so no chain may end at one."""
+    import importlib
+    import types
+    try:
+        return isinstance(importlib.import_module(dotted), types.ModuleType)
+    except Exception:   # noqa: BLE001
+        pass
+    parent, _, last = dotted.rpartition(".")
+    try:
+        return bool(parent) and isinstance(getattr(importlib.import_module(parent), last), types.ModuleType)
+    except Exception:   # noqa: BLE001
+        return False
+
+
 def _steps_allowed(module: str, rest) -> bool:
     """Each step of `rest` below the listed `module`, resolved on the running Python, is a name the module itself
     gives: never a module it imports (`os.sys`, `gzip.builtins`, `dataclasses.inspect`), which the lists name on their
@@ -301,15 +319,30 @@ def _chain(node: ast.AST):
     return (node, list(reversed(attrs))) if isinstance(node, ast.Name) else (None, [])
 
 
-def reflection(tree: ast.AST, outside_of, is_project_module) -> Optional[Tuple[ast.AST, str]]:
+def reflection(tree: ast.AST, outside_of, is_project_module, project=None,
+               module: Optional[str] = None) -> Optional[Tuple[ast.AST, str]]:
     """The first node of `tree` the reflection allowlist does not allow, with what it reaches, or None.
     `outside_of(name_node)` is the outside name the index resolves a Name to (None for project code, a local or an
-    unresolved name), and `is_project_module(dotted)` says whether an import names project code."""
+    unresolved name), and `is_project_module(dotted)` says whether an import names project code. `project`
+    (`projectnames.ProjectNames`) and the file's own `module` name let an attribute chain that starts at project code
+    (a module, a package or a class) be read as the outside chain it hands out, step by step, and refused when it
+    cannot be resolved."""
     parents = {}
     for node in ast.walk(tree):
         for child in ast.iter_child_nodes(node):
             parents[id(child)] = node
     called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    for node in ast.walk(tree):
+        # an import in a class body binds a class attribute, which an instance, a subclass or an alias of the class hands
+        # out, so a module an import binds reaches a value without a name read
+        if isinstance(node, ast.ClassDef):
+            stack = list(node.body)
+            while stack:
+                child = stack.pop()
+                if isinstance(child, (ast.Import, ast.ImportFrom)):
+                    return child, "an import in a class body"
+                if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                    stack.extend(ast.iter_child_nodes(child))
     bound: Dict[str, str] = {}             # a name an import of outside code binds in this file -> what it names
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -338,6 +371,24 @@ def reflection(tree: ast.AST, outside_of, is_project_module) -> Optional[Tuple[a
                     return node, f"from {node.module} import {alias.name}"
                 bound[alias.asname or alias.name] = full
 
+    heads: Dict[str, list] = {}            # a name this file binds to project code -> what it may be
+    if project is not None and module is not None:
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                for local, values in project.import_values(node, module).items():
+                    if local == "*":
+                        continue
+                    if isinstance(node, ast.Import) and not any(v[0] == "module" for v in values):
+                        continue
+                    if any(v[0] == "unknown" for v in values):
+                        return node, f"an import of {local} that cannot be resolved"
+                    heads.setdefault(local, []).extend(v for v in values if v[0] != "outside")
+                    gave = {v[1] for v in values if v[0] == "outside"}
+                    if isinstance(node, ast.ImportFrom) and gave:
+                        if len(gave) > 1:
+                            return node, f"an import of {local} that names {sorted(gave)[0]} and others"
+                        bound[local] = gave.pop()
+
     def outside(name: ast.Name) -> Optional[str]:
         return outside_of(name) or bound.get(name.id)
 
@@ -357,9 +408,13 @@ def reflection(tree: ast.AST, outside_of, is_project_module) -> Optional[Tuple[a
             if node.id in LOOKUP_NAMES and isinstance(node.ctx, ast.Load) and id(node) not in called:
                 return node, node.id               # a lookup function handed on, run later under another name
             target = outside(node)
+            if not target and isinstance(node.ctx, ast.Load) and not isinstance(parents.get(id(node)), ast.Attribute):
+                for value in heads.get(node.id, ()):
+                    if value[0] == "module":
+                        return node, f"the module {value[1]} read as a value"
             if target and isinstance(node.ctx, ast.Load) and not isinstance(parents.get(id(node)), ast.Attribute):
                 if target in OUTSIDE_MODULES or target.split(".")[0] in ("sys", "builtins") and \
-                        target in ("sys", "builtins") or not outside_allowed(target):
+                        target in ("sys", "builtins") or not outside_allowed(target) or is_module_value(target):
                     return node, target            # an outside module, or a name not allowed, read as a value
         elif isinstance(node, ast.Attribute):
             if node.attr.startswith("__") and node.attr.endswith("__") and node.attr not in SAFE_DUNDERS:
@@ -372,8 +427,17 @@ def reflection(tree: ast.AST, outside_of, is_project_module) -> Optional[Tuple[a
                 dotted = ".".join([target] + attrs)
                 if not outside_allowed(dotted):
                     return node, dotted
+                if not (isinstance(parents.get(id(node)), ast.Attribute) and parents[id(node)].value is node) and \
+                        is_module_value(dotted):
+                    return node, dotted            # a module read as a value hands out every module it imports
                 if isinstance(node.ctx, (ast.Store, ast.Del)) and stored(node):
                     return node, f"a store into {dotted}"
+            elif head is not None and head.id in heads and not (
+                    isinstance(parents.get(id(node)), ast.Attribute) and parents[id(node)].value is node):
+                reached = project.refusal(heads[head.id], attrs, isinstance(node.ctx, (ast.Store, ast.Del)) and
+                                          stored(node))
+                if reached:
+                    return node, reached
         elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
             head, attrs = _chain(node.value) if isinstance(node.value, ast.Attribute) else \
                 ((node.value, []) if isinstance(node.value, ast.Name) else (None, []))

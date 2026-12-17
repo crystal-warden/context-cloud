@@ -200,8 +200,7 @@ contextcloud unknowns --top 5
 470 of 2,891 calls are unknown (16.3%)
 
    417  unresolved
-        The resolver found no definition for the name, usually because it lives in code outside the
-        environment it was given or the object's type is not known.
+        The resolver found no definition for the call, so what it runs is not known.
         e.g. algorithms.py:200  algorithms.Algorithm.compute_hash_digest calls hashes.Hash
    ...
     19  outside_code

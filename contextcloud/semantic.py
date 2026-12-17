@@ -26,7 +26,11 @@ import parso.cache
 jedi.settings.dynamic_params = False
 jedi.settings.dynamic_params_for_other_modules = False
 jedi.settings.dynamic_array_additions = False
-jedi.settings.dynamic_flow_information = True     # isinstance and if-branch narrowing within a scope is static
+# Jedi's isinstance narrowing is not static. It narrows a name in the else suite of an `isinstance` test to the tested class,
+# an elif's else to the elif's class, a name nested in a loop in the else suite, and any name in a function after an
+# `assert isinstance` that stands in another branch. Each gives a certain call on a class the object is not. So it is off,
+# and a parameter an `isinstance` test narrows has no type, which makes its calls unknown (docs/django-apps.md, 16 December).
+jedi.settings.dynamic_flow_information = False
 
 
 def _save_parse_atomically(hashed_grammar, path, item, cache_path=None) -> None:
